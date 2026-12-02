@@ -239,6 +239,32 @@ jobs:
               print("Disabled endpwent detection for Android coreutils build.")
           PY
 
+      - name: Fix coreutils langinfo header visibility
+        working-directory: termux-packages
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("packages/coreutils/build.sh")
+          content = path.read_text()
+          marker = "termux_step_pre_configure() {"
+          replacement = marker + """
+          \t# Android's NDK langinfo.h lacks nl_langinfo()/ABMON_1.
+          \t# Force-include Termux's compatibility shim from the active sysroot.
+          \tCPPFLAGS+=" -include $TERMUX_STANDALONE_TOOLCHAIN/sysroot/usr/include/langinfo.h"
+          """
+          if content.count(marker) != 1:
+              raise SystemExit("Expected one coreutils pre-configure hook; refusing to patch.")
+          if "Force-include Termux's compatibility shim" in content:
+              print("Coreutils langinfo shim override already present.")
+          else:
+              path.write_text(content.replace(marker, replacement, 1))
+              print("Added explicit Termux langinfo shim include for coreutils.")
+          PY
+
       - name: Build ARM64 bootstrap
         working-directory: termux-packages
         shell: bash
