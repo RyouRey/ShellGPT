@@ -10,6 +10,7 @@ permissions:
 jobs:
   bootstrap:
     runs-on: ubuntu-24.04
+
     steps:
       - name: Checkout ShellGPT
         uses: actions/checkout@v4
@@ -23,28 +24,56 @@ jobs:
           ref: master
           path: termux-packages
 
-      - name: Fix attr download source
+      - name: Redirect Savannah download sources
         working-directory: termux-packages
+        shell: bash
         run: |
-          # Replace slow Savannah HTTP source with HTTPS mirror
-          sed -i 's|http://download.savannah.gnu.org/releases/attr/|https://mirror.ossplanet.org/nongnu/attr/|g' packages/attr/build.sh
+          echo "Scanning Savannah package URLs..."
 
-          # Verify source replacement
-          grep -q 'https://mirror.ossplanet.org/nongnu/attr/' packages/attr/build.sh
+          COUNT=0
 
-          echo "attr download source:"
-          grep 'TERMUX_PKG_SRCURL' packages/attr/build.sh
+          while IFS= read -r -d '' FILE; do
+            if grep -qE 'https?://download(-mirror)?\.savannah\.gnu\.org/releases/' "$FILE"; then
+              echo "Patching: $FILE"
+
+              sed -i -E \
+                's|https?://download(-mirror)?\.savannah\.gnu\.org/releases/|https://mirror.fi.ossplanet.net/nongnu/|g' \
+                "$FILE"
+
+              COUNT=$((COUNT + 1))
+            fi
+          done < <(find packages -type f -name build.sh -print0)
+
+          echo "Patched $COUNT package scripts."
+
+          echo "Checking remaining Savannah release URLs..."
+
+          if grep -RInE \
+            'https?://download(-mirror)?\.savannah\.gnu\.org/releases/' \
+            --include=build.sh packages; then
+            echo "ERROR: Savannah URLs remain."
+            exit 1
+          fi
+
+          echo "Savannah URL scan completed."
 
       - name: Build ARM64 bootstrap for ShellGPT prefix
         working-directory: termux-packages
+        shell: bash
         run: |
+          set -euo pipefail
+
           # Allow Docker builder to write bootstrap output
           chmod 0777 "$GITHUB_WORKSPACE/termux-packages"
 
           # Set custom ShellGPT package ID
-          sed -i 's/^TERMUX_APP__PACKAGE_NAME="com.termux"$/TERMUX_APP__PACKAGE_NAME="com.suirei.shellgpt"/' scripts/properties.sh
+          sed -i \
+            's/^TERMUX_APP__PACKAGE_NAME="com.termux"$/TERMUX_APP__PACKAGE_NAME="com.suirei.shellgpt"/' \
+            scripts/properties.sh
 
-          grep -q '^TERMUX_APP__PACKAGE_NAME="com.suirei.shellgpt"$' scripts/properties.sh
+          grep -q \
+            '^TERMUX_APP__PACKAGE_NAME="com.suirei.shellgpt"$' \
+            scripts/properties.sh
 
           # Disable optional tkinter module
           sed -i 's/ _tkinter / /' packages/python/build.sh
@@ -63,10 +92,12 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/shellgpt/app/src/main/assets"
 
           # Copy bootstrap
-          cp "$BOOTSTRAP" "$GITHUB_WORKSPACE/shellgpt/app/src/main/assets/bootstrap-aarch64.zip"
+          cp "$BOOTSTRAP" \
+            "$GITHUB_WORKSPACE/shellgpt/app/src/main/assets/bootstrap-aarch64.zip"
 
           # Generate SHA256 checksum
-          sha256sum "$GITHUB_WORKSPACE/shellgpt/app/src/main/assets/bootstrap-aarch64.zip" \
+          sha256sum \
+            "$GITHUB_WORKSPACE/shellgpt/app/src/main/assets/bootstrap-aarch64.zip" \
             | tee "$GITHUB_WORKSPACE/shellgpt/app/src/main/assets/bootstrap-aarch64.sha256"
 
       - name: Upload custom bootstrap
