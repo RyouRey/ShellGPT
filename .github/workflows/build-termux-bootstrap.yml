@@ -1,11 +1,69 @@
 
-      - name: Build ARM64 bootstrap for ShellGPT prefix
+name: Build ShellGPT Termux bootstrap
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bootstrap:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout ShellGPT
+        uses: actions/checkout@v4
+        with:
+          path: shellgpt
+
+      - name: Checkout Termux packages
+        uses: actions/checkout@v4
+        with:
+          repository: termux/termux-packages
+          ref: master
+          path: termux-packages
+
+      - name: Redirect Savannah download sources
+        working-directory: termux-packages
+        shell: bash
+        run: |
+          echo "Scanning Savannah package URLs..."
+
+          COUNT=0
+
+          while IFS= read -r -d '' FILE; do
+            if grep -qE 'https?://download(-mirror)?\.savannah\.gnu\.org/releases/' "$FILE"; then
+              echo "Patching: $FILE"
+
+              sed -i -E \
+                's|https?://download(-mirror)?\.savannah\.gnu\.org/releases/|https://mirror.fi.ossplanet.net/nongnu/|g' \
+                "$FILE"
+
+              COUNT=$((COUNT + 1))
+            fi
+          done < <(find packages -type f -name build.sh -print0)
+
+          echo "Patched $COUNT package scripts."
+
+          echo "Checking remaining Savannah release URLs..."
+
+          if grep -RInE \
+            'https?://download(-mirror)?\.savannah\.gnu\.org/releases/' \
+            --include=build.sh packages; then
+            echo "ERROR: Savannah URLs remain."
+            exit 1
+          fi
+
+          echo "Savannah URL scan completed."
+
+      - name: Configure ShellGPT package
         working-directory: termux-packages
         shell: bash
         run: |
           set -euo pipefail
 
-          # Configure ShellGPT package ID
+          # Set custom ShellGPT package ID
           sed -i \
             's/^TERMUX_APP__PACKAGE_NAME="com.termux"$/TERMUX_APP__PACKAGE_NAME="com.suirei.shellgpt"/' \
             scripts/properties.sh
@@ -17,28 +75,74 @@
           # Disable optional tkinter module
           sed -i 's/ _tkinter / /' packages/python/build.sh
 
-          # Set permissions inside Docker before building
-          ./scripts/run-docker.sh bash -c '
-            set -e
-            chmod 0777 /home/builder/termux-packages
-            ls -ld /home/builder/termux-packages
-            ./scripts/build-bootstraps.sh --architectures aarch64
-          '
+          echo "ShellGPT package configuration verified."
 
-          # Locate generated bootstrap
-          BOOTSTRAP="$(find . -type f -name 'bootstrap-aarch64.zip' -print -quit)"
+      - name: Fix Docker bootstrap output permissions
+        working-directory: termux-packages
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Setting permissions inside Docker..."
+
+          ./scripts/run-docker.sh \
+            sudo chmod 0777 /home/builder/termux-packages
+
+          echo "Checking mounted directory permissions..."
+
+          ./scripts/run-docker.sh \
+            ls -ld /home/builder/termux-packages
+
+      - name: Build ARM64 bootstrap
+        working-directory: termux-packages
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Starting ARM64 bootstrap build..."
+
+          ./scripts/run-docker.sh \
+            ./scripts/build-bootstraps.sh \
+            --architectures aarch64
+
+          echo "Bootstrap build command completed."
+
+      - name: Collect bootstrap artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          cd "$GITHUB_WORKSPACE/termux-packages"
+
+          echo "Searching bootstrap archive..."
+
+          BOOTSTRAP="$(find . -type f \
+            -name 'bootstrap-aarch64.zip' \
+            -print -quit)"
 
           test -n "$BOOTSTRAP"
 
           echo "Bootstrap found: $BOOTSTRAP"
 
-          # Prepare ShellGPT assets
+          # Prepare ShellGPT assets directory
           mkdir -p "$GITHUB_WORKSPACE/shellgpt/app/src/main/assets"
 
+          # Copy bootstrap
           cp "$BOOTSTRAP" \
             "$GITHUB_WORKSPACE/shellgpt/app/src/main/assets/bootstrap-aarch64.zip"
 
-          # Generate SHA256
+          # Generate SHA256 checksum
           sha256sum \
             "$GITHUB_WORKSPACE/shellgpt/app/src/main/assets/bootstrap-aarch64.zip" \
             | tee "$GITHUB_WORKSPACE/shellgpt/app/src/main/assets/bootstrap-aarch64.sha256"
+
+          echo "Bootstrap collection completed."
+
+      - name: Upload custom bootstrap
+        uses: actions/upload-artifact@v4
+        with:
+          name: shellgpt-termux-bootstrap-aarch64
+          path: |
+            shellgpt/app/src/main/assets/bootstrap-aarch64.zip
+            shellgpt/app/src/main/assets/bootstrap-aarch64.sha256
+          if-no-files-found: error
