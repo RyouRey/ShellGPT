@@ -80,30 +80,29 @@ jobs:
 
           echo "ShellGPT package configuration verified."
 
-      - name: Disable custom AppArmor profile in GitHub Actions
+      - name: Configure Docker and FUSE fallback for GitHub Actions
         working-directory: termux-packages
         shell: bash
         run: |
           set -euo pipefail
 
-          # GitHub-hosted runners cannot reliably load Termux's custom AppArmor
-          # profile. Disable only AppArmor integration in CI; retain seccomp.
           python3 - <<'PY'
           from pathlib import Path
           import re
 
-          path = Path("scripts/run-docker.sh")
-          content = path.read_text()
-
-          content, seccomp_count = re.subn(
+          docker_script = Path("scripts/run-docker.sh")
+          content = docker_script.read_text()
+          content, count = re.subn(
               r'(?m)^(\s*SEC_OPT="[^"\n]*?) --security-opt apparmor=[^"\n]*("[^\n]*)$',
               r'\1\2',
               content,
               count=1,
           )
-          if seccomp_count != 1:
+          if count != 1:
               raise SystemExit("Could not locate Docker AppArmor option; refusing to patch.")
 
+          # FUSE is not available on some GitHub-hosted runners.
+          content = content.replace(" --device /dev/fuse", "", 1)
           old_parser = """APPARMOR_PARSER=""
           if command -v apparmor_parser > /dev/null; then
           \tAPPARMOR_PARSER="apparmor_parser"
@@ -114,10 +113,17 @@ jobs:
           fi"""
           if old_parser not in content:
               raise SystemExit("Could not locate AppArmor parser detection; refusing to patch.")
+          docker_script.write_text(content.replace(old_parser, new_parser, 1))
 
-          content = content.replace(old_parser, new_parser, 1)
-          path.write_text(content)
-          print("Patched run-docker.sh: CI skips custom AppArmor; seccomp remains enabled.")
+          toolchain_script = Path("scripts/build/toolchain/termux_setup_toolchain_30.sh")
+          content = toolchain_script.read_text()
+          old = "\tif ! mountpoint -q \"${TERMUX_STANDALONE_TOOLCHAIN}\"; then\n\t\tfuse-overlayfs \\\n\t\t\t\"${TERMUX_STANDALONE_TOOLCHAIN}\" \\\n\t\t\t-o lowerdir=\"${NDK}/toolchains/llvm/prebuilt/linux-x86_64\" \\\n\t\t\t-o upperdir=\"${TERMUX_STANDALONE_TOOLCHAIN}-upper\" \\\n\t\t\t-o workdir=\"${TERMUX_STANDALONE_TOOLCHAIN}-work\"\n\tfi"
+          new = "\tif ! mountpoint -q \"${TERMUX_STANDALONE_TOOLCHAIN}\"; then\n\t\tif [ \"${CI:-}\" = \"true\" ]; then\n\t\t\t# GitHub-hosted runners may not expose /dev/fuse. Use a real copy\n\t\t\t# of the NDK toolchain instead of a fuse-overlayfs mount.\n\t\t\tcp -a \"${NDK}/toolchains/llvm/prebuilt/linux-x86_64/.\" \"${TERMUX_STANDALONE_TOOLCHAIN}/\"\n\t\telse\n\t\t\tfuse-overlayfs \\\n\t\t\t\t\"${TERMUX_STANDALONE_TOOLCHAIN}\" \\\n\t\t\t\t-o lowerdir=\"${NDK}/toolchains/llvm/prebuilt/linux-x86_64\" \\\n\t\t\t\t-o upperdir=\"${TERMUX_STANDALONE_TOOLCHAIN}-upper\" \\\n\t\t\t\t-o workdir=\"${TERMUX_STANDALONE_TOOLCHAIN}-work\"\n\t\tfi\n\tfi"
+          if old not in content:
+              raise SystemExit("Could not locate fuse-overlayfs toolchain block; refusing to patch.")
+          toolchain_script.write_text(content.replace(old, new, 1))
+
+          print("CI patch applied: AppArmor/FUSE device disabled; NDK toolchain uses cp -a fallback.")
           PY
 
       - name: Fix Docker bootstrap output permissions
