@@ -23,14 +23,27 @@ jobs:
           ref: master
           path: termux-packages
 
+      - name: Fix attr download source
+        working-directory: termux-packages
+        run: |
+          # Replace slow Savannah HTTP source with HTTPS mirror
+          sed -i 's|http://download.savannah.gnu.org/releases/attr/|https://mirror.ossplanet.org/nongnu/attr/|g' packages/attr/build.sh
+
+          # Verify source replacement
+          grep -q 'https://mirror.ossplanet.org/nongnu/attr/' packages/attr/build.sh
+
+          echo "attr download source:"
+          grep 'TERMUX_PKG_SRCURL' packages/attr/build.sh
+
       - name: Build ARM64 bootstrap for ShellGPT prefix
         working-directory: termux-packages
         run: |
-          # Allow Docker builder to write the bootstrap ZIP
+          # Allow Docker builder to write bootstrap output
           chmod 0777 "$GITHUB_WORKSPACE/termux-packages"
 
           # Set custom ShellGPT package ID
           sed -i 's/^TERMUX_APP__PACKAGE_NAME="com.termux"$/TERMUX_APP__PACKAGE_NAME="com.suirei.shellgpt"/' scripts/properties.sh
+
           grep -q '^TERMUX_APP__PACKAGE_NAME="com.suirei.shellgpt"$' scripts/properties.sh
 
           # Disable optional tkinter module
@@ -41,14 +54,18 @@ jobs:
 
           # Locate generated bootstrap
           BOOTSTRAP="$(find . -type f -name 'bootstrap-aarch64.zip' -print -quit)"
+
           test -n "$BOOTSTRAP"
 
-          # Copy bootstrap into ShellGPT assets
+          echo "Bootstrap found: $BOOTSTRAP"
+
+          # Prepare ShellGPT assets directory
           mkdir -p "$GITHUB_WORKSPACE/shellgpt/app/src/main/assets"
 
+          # Copy bootstrap
           cp "$BOOTSTRAP" "$GITHUB_WORKSPACE/shellgpt/app/src/main/assets/bootstrap-aarch64.zip"
 
-          # Generate checksum
+          # Generate SHA256 checksum
           sha256sum "$GITHUB_WORKSPACE/shellgpt/app/src/main/assets/bootstrap-aarch64.zip" \
             | tee "$GITHUB_WORKSPACE/shellgpt/app/src/main/assets/bootstrap-aarch64.sha256"
 
