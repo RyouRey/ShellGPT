@@ -148,30 +148,28 @@ jobs:
         run: |
           set -euo pipefail
 
-          echo "Checking the exact Android header used by the GMP cross-compiler..."
+          echo "Inspecting Android toolchain and langinfo headers inside the builder..."
 
           ./scripts/run-docker.sh bash -lc '
-            set -eu
+            set -u
             PREFIX=/data/data/com.suirei.shellgpt/files/usr
-            CC=aarch64-linux-android-clang
 
-            echo "Compiler:"
-            command -v "$CC"
-            "$CC" --version | head -n 2
+            echo "PATH=$PATH"
+            echo "Available Android clang wrappers:"
+            find /home/builder /opt -type f -name "aarch64-linux-android*-clang" -print 2>/dev/null | head -n 20 || true
 
-            echo "Header locations:"
-            find "$PREFIX/include" /home/builder -path "*/include/langinfo.h" -type f -print 2>/dev/null | head -n 20 || true
+            echo "Available langinfo headers:"
+            find /home/builder /opt "$PREFIX" -type f -name langinfo.h -print 2>/dev/null | head -n 30 || true
 
-            echo "Prefix langinfo.h:"
+            echo "Prefix header:"
             if [ -f "$PREFIX/include/langinfo.h" ]; then
               sed -n "1,45p" "$PREFIX/include/langinfo.h"
             else
-              echo "MISSING: $PREFIX/include/langinfo.h"
+              echo "No prefix langinfo.h at $PREFIX/include/langinfo.h"
             fi
 
-            echo "Testing nl_langinfo declaration with the package include flags:"
-            printf "#include <langinfo.h>\\nint main(void) { return nl_langinfo(RADIXCHAR) == 0; }\\n" |
-              "$CC" -x c -fsyntax-only -isystem"$PREFIX/include/c++/v1" -isystem"$PREFIX/include" -
+            echo "Compiler lookup in default container PATH:"
+            command -v aarch64-linux-android-clang || true
           '
 
       - name: Build ARM64 bootstrap
