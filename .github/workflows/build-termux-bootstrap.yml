@@ -1,0 +1,62 @@
+
+name: Build ShellGPT Termux bootstrap
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bootstrap:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout ShellGPT
+        uses: actions/checkout@v4
+        with:
+          path: shellgpt
+
+      - name: Checkout Termux packages
+        uses: actions/checkout@v4
+        with:
+          repository: termux/termux-packages
+          ref: master
+          path: termux-packages
+
+      - name: Build ARM64 bootstrap for ShellGPT prefix
+        working-directory: termux-packages
+        run: |
+          # Allow Docker builder to write the bootstrap ZIP
+          chmod 0777 "$GITHUB_WORKSPACE/termux-packages"
+
+          # Set custom ShellGPT package ID
+          sed -i 's/^TERMUX_APP__PACKAGE_NAME="com.termux"$/TERMUX_APP__PACKAGE_NAME="com.suirei.shellgpt"/' scripts/properties.sh
+          grep -q '^TERMUX_APP__PACKAGE_NAME="com.suirei.shellgpt"$' scripts/properties.sh
+
+          # Disable optional tkinter module
+          sed -i 's/ _tkinter / /' packages/python/build.sh
+
+          # Build ARM64 bootstrap
+          ./scripts/run-docker.sh ./scripts/build-bootstraps.sh --architectures aarch64
+
+          # Locate generated bootstrap
+          BOOTSTRAP="$(find . -type f -name 'bootstrap-aarch64.zip' -print -quit)"
+          test -n "$BOOTSTRAP"
+
+          # Copy bootstrap into ShellGPT assets
+          mkdir -p "$GITHUB_WORKSPACE/shellgpt/app/src/main/assets"
+
+          cp "$BOOTSTRAP" "$GITHUB_WORKSPACE/shellgpt/app/src/main/assets/bootstrap-aarch64.zip"
+
+          # Generate checksum
+          sha256sum "$GITHUB_WORKSPACE/shellgpt/app/src/main/assets/bootstrap-aarch64.zip" \
+            | tee "$GITHUB_WORKSPACE/shellgpt/app/src/main/assets/bootstrap-aarch64.sha256"
+
+      - name: Upload custom bootstrap
+        uses: actions/upload-artifact@v4
+        with:
+          name: shellgpt-termux-bootstrap-aarch64
+          path: |
+            shellgpt/app/src/main/assets/bootstrap-aarch64.zip
+            shellgpt/app/src/main/assets/bootstrap-aarch64.sha256
+          if-no-files-found: error
