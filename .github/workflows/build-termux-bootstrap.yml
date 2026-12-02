@@ -3,6 +3,9 @@ name: Build ShellGPT Termux bootstrap
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-termux-bootstrap.yml'
 
 permissions:
   contents: read
@@ -76,6 +79,48 @@ jobs:
           sed -i 's/ _tkinter / /' packages/python/build.sh
 
           echo "ShellGPT package configuration verified."
+
+      - name: Disable custom AppArmor profile in GitHub Actions
+        working-directory: termux-packages
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # GitHub-hosted runners may expose AppArmor tools without granting
+          # the privileges needed to load a custom profile. Keep seccomp enabled.
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("scripts/run-docker.sh")
+          content = path.read_text()
+
+          old_sec_opt = '\t\tSEC_OPT=" --security-opt seccomp=$REPOROOT/scripts/profile.json --security-opt apparmor=_custom-termux-package-builder-$CONTAINER_NAME --cap-add CAP_SYS_ADMIN --device /dev/fuse"'
+          new_sec_opt = """\t\tSEC_OPT=" --security-opt seccomp=$REPOROOT/scripts/profile.json --cap-add CAP_SYS_ADMIN --device /dev/fuse"
+          \t\tif [ "${CI:-}" != "true" ]; then
+          \t\t\tSEC_OPT="$SEC_OPT --security-opt apparmor=_custom-termux-package-builder-$CONTAINER_NAME"
+          \t\tfi"""
+
+          if old_sec_opt not in content:
+              raise SystemExit("Expected Docker security option line was not found; refusing to patch.")
+
+          content = content.replace(old_sec_opt, new_sec_opt, 1)
+
+          old_parser = """APPARMOR_PARSER=""
+          if command -v apparmor_parser > /dev/null; then
+          \tAPPARMOR_PARSER="apparmor_parser"
+          fi"""
+          new_parser = """APPARMOR_PARSER=""
+          if [ "${CI:-}" != "true" ] && command -v apparmor_parser > /dev/null; then
+          \tAPPARMOR_PARSER="apparmor_parser"
+          fi"""
+
+          if old_parser not in content:
+              raise SystemExit("Expected AppArmor parser detection block was not found; refusing to patch.")
+
+          content = content.replace(old_parser, new_parser, 1)
+          path.write_text(content)
+          print("Patched run-docker.sh: CI skips custom AppArmor; seccomp remains enabled.")
+          PY
 
       - name: Fix Docker bootstrap output permissions
         working-directory: termux-packages
