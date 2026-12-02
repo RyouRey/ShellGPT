@@ -172,6 +172,41 @@ jobs:
             command -v aarch64-linux-android-clang || true
           '
 
+      - name: Add GMP langinfo compile diagnostic
+        working-directory: termux-packages
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("packages/libgmp/build.sh")
+          content = path.read_text()
+          old = """termux_step_pre_configure() {
+	# the cxx tests fail because it won't link properly without this
+	CXXFLAGS+=" -L$TERMUX_PREFIX/lib -Wl,-rpath=$TERMUX_PREFIX/lib"
+}"""
+          new = """termux_step_pre_configure() {
+	# the cxx tests fail because it won't link properly without this
+	CXXFLAGS+=" -L$TERMUX_PREFIX/lib -Wl,-rpath=$TERMUX_PREFIX/lib"
+
+	echo "=== GMP langinfo header diagnostic (inside package build environment) ==="
+	echo "CC=$CC"
+	echo "CPPFLAGS=$CPPFLAGS"
+	echo "CFLAGS=$CFLAGS"
+	echo "Compiler include trace:"
+	printf '#include <langinfo.h>\n' | $CC $CPPFLAGS $CFLAGS -E -H -x c - >/dev/null
+	echo "Checking nl_langinfo declaration:"
+	printf '#include <langinfo.h>\nint main(void) { return nl_langinfo(RADIXCHAR) == 0; }\n' | $CC $CPPFLAGS $CFLAGS -Werror=implicit-function-declaration -fsyntax-only -x c -
+	echo "=== GMP langinfo diagnostic passed ==="
+}"""
+          if old not in content:
+              raise SystemExit("Expected upstream libgmp pre_configure function not found; refusing to patch.")
+          path.write_text(content.replace(old, new, 1))
+          print("Installed GMP langinfo diagnostic in package pre-configure hook.")
+          PY
+
       - name: Build ARM64 bootstrap
         working-directory: termux-packages
         shell: bash
