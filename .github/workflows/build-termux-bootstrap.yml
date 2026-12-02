@@ -86,24 +86,23 @@ jobs:
         run: |
           set -euo pipefail
 
-          # GitHub-hosted runners may expose AppArmor tools without granting
-          # the privileges needed to load a custom profile. Keep seccomp enabled.
+          # GitHub-hosted runners cannot reliably load Termux's custom AppArmor
+          # profile. Disable only AppArmor integration in CI; retain seccomp.
           python3 - <<'PY'
           from pathlib import Path
+          import re
 
           path = Path("scripts/run-docker.sh")
           content = path.read_text()
 
-          old_sec_opt = '\t\tSEC_OPT=" --security-opt seccomp=$REPOROOT/scripts/profile.json --security-opt apparmor=_custom-termux-package-builder-$CONTAINER_NAME --cap-add CAP_SYS_ADMIN --device /dev/fuse"'
-          new_sec_opt = """\t\tSEC_OPT=" --security-opt seccomp=$REPOROOT/scripts/profile.json --cap-add CAP_SYS_ADMIN --device /dev/fuse"
-          \t\tif [ "${CI:-}" != "true" ]; then
-          \t\t\tSEC_OPT="$SEC_OPT --security-opt apparmor=_custom-termux-package-builder-$CONTAINER_NAME"
-          \t\tfi"""
-
-          if old_sec_opt not in content:
-              raise SystemExit("Expected Docker security option line was not found; refusing to patch.")
-
-          content = content.replace(old_sec_opt, new_sec_opt, 1)
+          content, seccomp_count = re.subn(
+              r'(?m)^(\s*SEC_OPT="[^"\n]*?) --security-opt apparmor=[^"\n]*("[^\n]*)$',
+              r'\1\2',
+              content,
+              count=1,
+          )
+          if seccomp_count != 1:
+              raise SystemExit("Could not locate Docker AppArmor option; refusing to patch.")
 
           old_parser = """APPARMOR_PARSER=""
           if command -v apparmor_parser > /dev/null; then
@@ -113,9 +112,8 @@ jobs:
           if [ "${CI:-}" != "true" ] && command -v apparmor_parser > /dev/null; then
           \tAPPARMOR_PARSER="apparmor_parser"
           fi"""
-
           if old_parser not in content:
-              raise SystemExit("Expected AppArmor parser detection block was not found; refusing to patch.")
+              raise SystemExit("Could not locate AppArmor parser detection; refusing to patch.")
 
           content = content.replace(old_parser, new_parser, 1)
           path.write_text(content)
