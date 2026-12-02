@@ -217,6 +217,28 @@ jobs:
           print("Installed GMP langinfo diagnostic in package pre-configure hook.")
           PY
 
+      - name: Fix coreutils endpwent detection for Android
+        working-directory: termux-packages
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("packages/coreutils/build.sh")
+          content = path.read_text()
+          marker = "termux_step_pre_configure() {"
+          replacement = marker + "\n\texport ac_cv_func_endpwent=no"
+          if content.count(marker) != 1:
+              raise SystemExit("Expected one coreutils pre-configure hook; refusing to patch.")
+          if "ac_cv_func_endpwent=no" in content:
+              print("Coreutils endpwent cache override already present.")
+          else:
+              path.write_text(content.replace(marker, replacement, 1))
+              print("Disabled endpwent detection for Android coreutils build.")
+          PY
+
       - name: Build ARM64 bootstrap
         working-directory: termux-packages
         shell: bash
