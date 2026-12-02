@@ -48,12 +48,24 @@ The terminal-emulator module compiles `libtermux.so` from `src/main/jni/termux.c
 ## Licensing and provenance
 
 See `docs/LICENSING.md`, `licenses/TERMUX-LICENSE.md`, and `licenses/Apache-2.0.txt`. Upstream notices are retained. Do not remove attribution or license files when redistributing.
+<<<<<<< HEAD
 \nSee `docs/CODE-ON-THE-GO-NDK-FIX.md` for the NDK build migration details.\n
 ## AI-controlled terminal
 
 The terminal is display-only; ChatGPT issues shell commands through the persistent PTY and receives command output. See `docs/AI-CONTROLLED-TERMINAL.md`.\n
 
 The AI-controlled terminal uses a real Responses API function tool (`run_shell`), not text-tag parsing. See `docs/AI-CONTROLLED-TERMINAL.md`.\n
+=======
+
+See `docs/CODE-ON-THE-GO-NDK-FIX.md` for the NDK build migration details.
+
+## AI-controlled terminal
+
+The terminal is display-only; ChatGPT issues shell commands through the persistent PTY and receives command output. See `docs/AI-CONTROLLED-TERMINAL.md`.
+
+The AI-controlled terminal uses a real Responses API function tool (`run_shell`), not text-tag parsing. See `docs/AI-CONTROLLED-TERMINAL.md`.
+
+>>>>>>> 783499f4db975b2f73bb2b897d2410d27ec79920
 ## Termux environment (Stage 5)
 
 ShellGPT now includes a private-prefix Termux bootstrap installer and starts its single PTY with Termux Bash after bootstrap installation. The bootstrap archive itself must be generated for the ShellGPT package ID; do not use the stock `com.termux` archive.
