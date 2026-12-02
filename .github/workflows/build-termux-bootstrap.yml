@@ -35,7 +35,7 @@ jobs:
           sed -i 's/ _tkinter / /' packages/python/build.sh
 
           # Force a clean rebuild because the package prefix was changed for ShellGPT.
-          ./scripts/run-docker.sh ./scripts/build-bootstraps.sh --architectures aarch64 -f
+          ./scripts/run-docker.sh ./scripts/build-bootstraps.sh --architectures aarch64
           BOOTSTRAP="$(find . -type f -name 'bootstrap-aarch64.zip' -print -quit)"
           test -n "$BOOTSTRAP"
           mkdir -p "$GITHUB_WORKSPACE/shellgpt/app/src/main/assets"
