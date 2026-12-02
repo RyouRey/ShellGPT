@@ -1,0 +1,1 @@
+Place the custom bootstrap-aarch64.zip here. Build it using .github/workflows/build-termux-bootstrap.yml. Do not use the stock com.termux bootstrap; ShellGPT needs a bootstrap built for com.suirei.shellgpt.
