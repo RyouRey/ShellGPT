@@ -1,0 +1,121 @@
+name: Import ShellGPT project archive
+
+on:
+  workflow_dispatch:
+    inputs:
+      archive_url:
+        description: "Direct HTTPS download URL for the project ZIP (for example a GitHub Release asset)"
+        required: true
+        type: string
+      sha256:
+        description: "Expected SHA-256 checksum of the ZIP"
+        required: true
+        type: string
+      commit_message:
+        description: "Import commit message"
+        required: true
+        default: "Import ShellGPT Stage 5 project"
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: shellgpt-bulk-import
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Validate URL and download archive
+        env:
+          ARCHIVE_URL: ${{ inputs.archive_url }}
+          EXPECTED_SHA256: ${{ inputs.sha256 }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlparse
+          url = os.environ["ARCHIVE_URL"]
+          parsed = urlparse(url)
+          allowed = {"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}
+          if parsed.scheme != "https" or parsed.hostname not in allowed:
+              raise SystemExit("archive_url must be an HTTPS GitHub Release asset URL")
+          digest = os.environ["EXPECTED_SHA256"].lower()
+          if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+              raise SystemExit("sha256 must be exactly 64 hexadecimal characters")
+          PY
+          curl --fail --location --retry 3 --max-filesize 104857600 "$ARCHIVE_URL" -o /tmp/shellgpt-project.zip
+          echo "$EXPECTED_SHA256  /tmp/shellgpt-project.zip" | sha256sum --check -
+
+      - name: Safely extract and stage project
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/shellgpt-import
+          python3 - <<'PY'
+          import os, stat, zipfile
+          archive = "/tmp/shellgpt-project.zip"
+          destination = "/tmp/shellgpt-import"
+          total = 0
+          with zipfile.ZipFile(archive) as z:
+              for item in z.infolist():
+                  name = item.filename.replace("\\\\", "/")
+                  parts = name.split("/")
+                  mode = item.external_attr >> 16
+                  if name.startswith("/") or any(p in ("", ".", "..") for p in parts[:-1]):
+                      raise SystemExit(f"Unsafe archive path: {item.filename}")
+                  if stat.S_ISLNK(mode):
+                      raise SystemExit(f"Symlinks are not allowed: {item.filename}")
+                  if ".git" in parts or "__MACOSX" in parts:
+                      continue
+                  total += item.file_size
+                  if total > 300 * 1024 * 1024:
+                      raise SystemExit("Archive expands beyond 300 MiB limit")
+                  z.extract(item, destination)
+          if not os.listdir(destination):
+              raise SystemExit("Archive is empty")
+          PY
+          # Handle ZIPs that contain a single top-level project directory.
+          if [ "$(find /tmp/shellgpt-import -mindepth 1 -maxdepth 1 | wc -l)" -eq 1 ] && [ -d "$(find /tmp/shellgpt-import -mindepth 1 -maxdepth 1 -type d | head -n1)" ]; then
+            top="$(find /tmp/shellgpt-import -mindepth 1 -maxdepth 1 -type d | head -n1)"
+            if [ -d "$top/app" ] && [ -f "$top/settings.gradle.kts" ]; then
+              staging="$top"
+            else
+              staging="/tmp/shellgpt-import"
+            fi
+          else
+            staging="/tmp/shellgpt-import"
+          fi
+          test -d "$staging/app"
+          test -f "$staging/settings.gradle.kts"
+          echo "IMPORT_SOURCE=$staging" >> "$GITHUB_ENV"
+
+      - name: Create import branch and commit all files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT_MESSAGE: ${{ inputs.commit_message }}
+        run: |
+          set -euo pipefail
+          branch="import/shellgpt-stage5-${GITHUB_RUN_ID}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rsync -a --delete --exclude='.git/' "$IMPORT_SOURCE/" "$GITHUB_WORKSPACE/"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to import."
+            exit 1
+          fi
+          git checkout -b "$branch"
+          git commit -m "$COMMIT_MESSAGE"
+          git push --set-upstream origin "$branch"
+          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
+            --title "$COMMIT_MESSAGE" \
+            --body "Bulk import of the ShellGPT project archive. SHA-256 verified by the workflow. Please review the complete file tree before merging."
