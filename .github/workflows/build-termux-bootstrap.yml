@@ -29,7 +29,13 @@ jobs:
           # derives TERMUX_APP__DATA_DIR, TERMUX__ROOTFS and TERMUX__PREFIX.
           sed -i 's/^TERMUX_APP__PACKAGE_NAME="com.termux"$/TERMUX_APP__PACKAGE_NAME="com.suirei.shellgpt"/' scripts/properties.sh
           grep -q '^TERMUX_APP__PACKAGE_NAME="com.suirei.shellgpt"$' scripts/properties.sh
-          ./scripts/run-docker.sh ./scripts/build-bootstraps.sh --architectures aarch64
+          # Tkinter is an optional Python GUI module and is not needed by the minimal
+          # Termux bootstrap. The current upstream Python recipe treats it as mandatory,
+          # although the bootstrap build does not provide the Tk build dependency.
+          sed -i 's/ _tkinter / /' packages/python/build.sh
+
+          # Force a clean rebuild because the package prefix was changed for ShellGPT.
+          ./scripts/run-docker.sh ./scripts/build-bootstraps.sh --architectures aarch64 -f
           BOOTSTRAP="$(find . -type f -name 'bootstrap-aarch64.zip' -print -quit)"
           test -n "$BOOTSTRAP"
           mkdir -p "$GITHUB_WORKSPACE/shellgpt/app/src/main/assets"
