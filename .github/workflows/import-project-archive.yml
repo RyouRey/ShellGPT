@@ -107,7 +107,7 @@ jobs:
           branch="import/shellgpt-stage5-${GITHUB_RUN_ID}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          rsync -a --delete --exclude='.git/' "$IMPORT_SOURCE/" "$GITHUB_WORKSPACE/"
+          rsync -a --delete --exclude='.git/' --exclude='.github/workflows/import-project-archive.yml' "$IMPORT_SOURCE/" "$GITHUB_WORKSPACE/"
           git add -A
           if git diff --cached --quiet; then
             echo "No changes to import."
