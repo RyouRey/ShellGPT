@@ -86,26 +86,26 @@ jobs:
 
           path = Path("packages/python/build.sh")
           content = path.read_text()
-          marker = "\\ttermux_setup_build_python"
+          marker = "\ttermux_setup_build_python"
           patch_lines = [
-              "\\ttermux_setup_build_python",
-              "\\t# Bionic lacks group database iteration; preserve grp lookups.",
-              "\\tpython3 - \"$TERMUX_PKG_SRCDIR/Modules/grpmodule.c\" <<'GRP_PATCH'",
+              "\ttermux_setup_build_python",
+              "\t# Bionic lacks group database iteration; preserve grp lookups.",
+              "\tpython3 - \"$TERMUX_PKG_SRCDIR/Modules/grpmodule.c\" <<'GRP_PATCH'",
               "from pathlib import Path",
               "import sys",
               "source = Path(sys.argv[1])",
               "text = source.read_text()",
               'function_start = text.index("grp_getgrall_impl")',
-              'start_marker = "    PyMutex_Lock(&group_db_mutex);\\n    setgrent();"',
+              'start_marker = "    PyMutex_Lock(&group_db_mutex);\n    setgrent();"',
               'start = text.index(start_marker, function_start)',
               'end_marker = "    return d;"',
               'end = text.index(end_marker, start) + len(end_marker)',
-              'replacement = "#ifdef __ANDROID__\\n    // Bionic has no group database iteration API.\\n    return d;\\n#else\\n" + text[start:end] + "\\n#endif"',
+              'replacement = "#ifdef __ANDROID__\n    // Bionic has no group database iteration API.\n    return d;\n#else\n" + text[start:end] + "\n#endif"',
               'source.write_text(text[:start] + replacement + text[end:])',
               'print("Patched grp.getgrall() for Android Bionic.")',
               "GRP_PATCH",
           ]
-          patch = "\\n".join(patch_lines)
+          patch = "\n".join(patch_lines)
           if content.count(marker) != 1:
               raise SystemExit("Could not locate Python pre-configure setup hook; refusing to patch.")
           path.write_text(content.replace(marker, patch, 1))
