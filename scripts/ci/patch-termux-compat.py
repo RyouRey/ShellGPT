@@ -136,9 +136,39 @@ def patch_dpkg(source_dir: Path) -> None:
     path.write_text(content)
     print(f"Applied dpkg Android sync_file_range fallback: {path}")
 
+def patch_procps(source_dir: Path) -> None:
+    """Declare mblen supplied by libandroid-support on Android API 24."""
+    path = source_dir / "src/pmap.c"
+    if not path.is_file():
+        raise SystemExit(f"procps pmap.c not found: {path}")
+
+    content = path.read_text()
+    marker = '#include "pids.h"'
+    declaration = """#ifdef __ANDROID__
+/* API 24 Bionic headers omit mblen; procps links its implementation from
+ * Termux libandroid-support (see packages/procps/build.sh). */
+extern int mblen(const char *s, size_t n);
+#endif"""
+    if declaration in content:
+        print("Already applied: procps mblen declaration for Android")
+        return
+    if content.count(marker) != 1:
+        raise SystemExit(
+            f"procps mblen patch expected exactly one include marker, found "
+            f"{content.count(marker)}: {path}"
+        )
+
+    original_mode = stat.S_IMODE(path.stat().st_mode)
+    try:
+        path.chmod(original_mode | stat.S_IWUSR)
+        path.write_text(content.replace(marker, marker + "\n\n" + declaration, 1))
+    finally:
+        path.chmod(original_mode)
+    print(f"Applied procps Android mblen declaration: {path}")
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("package", choices=("perl", "attr", "libacl", "tar", "dpkg"))
+    parser.add_argument("package", choices=("perl", "attr", "libacl", "tar", "dpkg", "procps"))
     parser.add_argument("source_dir", type=Path)
     args = parser.parse_args()
 
@@ -150,6 +180,8 @@ def main() -> None:
         patch_tar_timezone(args.source_dir)
     elif args.package == "dpkg":
         patch_dpkg(args.source_dir)
+    elif args.package == "procps":
+        patch_procps(args.source_dir)
 
 
 if __name__ == "__main__":
