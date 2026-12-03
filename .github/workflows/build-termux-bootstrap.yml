@@ -319,6 +319,40 @@ jobs:
               print("Disabled endpwent detection for Android coreutils build.")
           PY
 
+      - name: Fix findutils endpwent detection for Android
+        working-directory: termux-packages
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("packages/findutils/build.sh")
+          content = path.read_text()
+          marker = "termux_step_pre_configure() {"
+          setting = "\texport ac_cv_func_endpwent=no"
+
+          if setting in content:
+              print("findutils endpwent configure override already present.")
+          elif content.count(marker) == 1:
+              content = content.replace(marker, marker + "\\n" + setting, 1)
+              path.write_text(content)
+              print("Disabled endpwent detection for Android findutils build.")
+          elif content.count(marker) == 0:
+              content = content.rstrip() + "\\n\\ntermux_step_pre_configure() {\\n" + setting + "\\n}\\n"
+              path.write_text(content)
+              print("Added Android findutils pre-configure hook for endpwent.")
+          else:
+              raise SystemExit("Multiple findutils pre-configure hooks found; refusing to patch.")
+
+          if setting not in path.read_text():
+              raise SystemExit("findutils endpwent override verification failed.")
+          PY
+
+          grep -n -A3 'termux_step_pre_configure()' packages/findutils/build.sh
+          grep -q 'ac_cv_func_endpwent=no' packages/findutils/build.sh
+
       - name: Fix less langinfo compatibility for Android Bionic
         working-directory: termux-packages
         shell: bash
