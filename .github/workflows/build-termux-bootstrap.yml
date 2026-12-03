@@ -487,7 +487,7 @@ jobs:
           if procps_call not in procps_content:
               if procps_content.count(mblen_link) != 1:
                   raise SystemExit("Expected procps Android mblen support block not found exactly once; refusing to patch.")
-              procps_path.write_text(procps_content.replace(mblen_link, mblen_link + "\\n" + procps_call, 1))
+              procps_path.write_text(procps_content.replace(mblen_link, mblen_link + "\n" + procps_call, 1))
               print("Integrated procps Android mblen declaration patch.")
           else:
               print("procps mblen compatibility hook already present.")
