@@ -393,6 +393,21 @@ jobs:
               print("Integrated attr IFTODT Android compatibility hook.")
           else:
               print("attr IFTODT compatibility hook already present.")
+
+          # libacl ships a separate copy of walk_tree.c with the same Bionic
+          # incompatibility, so patch it in its own package pre-configure hook.
+          libacl_path = Path("packages/libacl/build.sh")
+          libacl_content = libacl_path.read_text()
+          libacl_hook = """
+          termux_step_pre_configure() {
+          \tpython3 "$TERMUX_SCRIPTDIR/scripts/ci/patch-termux-compat.py" libacl "$TERMUX_PKG_SRCDIR"
+          }
+          """
+          if "patch-termux-compat.py\" libacl " not in libacl_content:
+              libacl_path.write_text(libacl_content.rstrip() + chr(10) + chr(10) + libacl_hook.lstrip())
+              print("Integrated libacl IFTODT Android compatibility hook.")
+          else:
+              print("libacl IFTODT compatibility hook already present.")
           PY
 
           grep -n -A4 'termux_step_pre_configure()' packages/perl/build.sh
