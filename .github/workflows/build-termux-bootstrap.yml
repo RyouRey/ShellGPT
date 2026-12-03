@@ -370,7 +370,7 @@ jobs:
 
           source = Path(sys.argv[1])
           text = source.read_text()
-          old_call = "\\tRETVAL = ctermid(s);"
+          old_call = "\tRETVAL = ctermid(s);"
           new_call = """#ifdef __ANDROID__
           \tRETVAL = (char *)"/dev/tty";
           #else
