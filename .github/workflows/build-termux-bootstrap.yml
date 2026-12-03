@@ -87,49 +87,25 @@ jobs:
           path = Path("packages/python/build.sh")
           content = path.read_text()
           marker = "\\ttermux_setup_build_python"
-          patch = """\\ttermux_setup_build_python
-          \\t# Bionic has no group database iteration API. Keep grp.getgrnam/getgrgid,
-          \\t# but make grp.getgrall() safely return an empty list on Android.
-          \	python3 - "$TERMUX_PKG_SRCDIR/Modules/grpmodule.c" <<'GRP_PATCH'
-          from pathlib import Path
-          import sys
-
-          source = Path(sys.argv[1])
-          text = source.read_text()
-          old = """    PyMutex_Lock(&group_db_mutex);
-              setgrent();
-
-              struct group *p;
-              while ((p = getgrent()) != NULL) {
-                  // gh-126316: Don't release the mutex around mkgrent() since
-                  // setgrent()/endgrent() are not reentrant / thread-safe. A deadlock
-                  // is unlikely since mkgrent() should not be able to call arbitrary
-                  // Python code.
-                  PyObject *v = mkgrent(module, p);
-                  if (v == NULL || PyList_Append(d, v) != 0) {
-                      Py_XDECREF(v);
-                      Py_CLEAR(d);
-                      goto done;
-                  }
-                  Py_DECREF(v);
-              }
-
-          done:
-              endgrent();
-              PyMutex_Unlock(&group_db_mutex);
-              return d;"""
-          new = """#ifdef __ANDROID__
-              // Bionic does not expose group database iteration.
-              return d;
-          #else
-          """ + old + """
-          #endif"""
-          if text.count(old) != 1:
-              raise SystemExit("Could not find the expected grp.getgrall implementation; refusing to patch.")
-          source.write_text(text.replace(old, new, 1))
-          print("Patched Python grp.getgrall() for Android Bionic.")
-          GRP_PATCH
-          """
+          patch_lines = [
+              "\\ttermux_setup_build_python",
+              "\\t# Bionic lacks group database iteration; preserve grp lookups.",
+              "\\tpython3 - \"$TERMUX_PKG_SRCDIR/Modules/grpmodule.c\" <<'GRP_PATCH'",
+              "from pathlib import Path",
+              "import sys",
+              "source = Path(sys.argv[1])",
+              "text = source.read_text()",
+              'function_start = text.index("grp_getgrall_impl")',
+              'start_marker = "    PyMutex_Lock(&group_db_mutex);\\n    setgrent();"',
+              'start = text.index(start_marker, function_start)',
+              'end_marker = "    return d;"',
+              'end = text.index(end_marker, start) + len(end_marker)',
+              'replacement = "#ifdef __ANDROID__\\n    // Bionic has no group database iteration API.\\n    return d;\\n#else\\n" + text[start:end] + "\\n#endif"',
+              'source.write_text(text[:start] + replacement + text[end:])',
+              'print("Patched grp.getgrall() for Android Bionic.")',
+              "GRP_PATCH",
+          ]
+          patch = "\\n".join(patch_lines)
           if content.count(marker) != 1:
               raise SystemExit("Could not locate Python pre-configure setup hook; refusing to patch.")
           path.write_text(content.replace(marker, patch, 1))
