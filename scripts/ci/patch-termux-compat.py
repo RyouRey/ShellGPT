@@ -68,9 +68,45 @@ def patch_attr(source_dir: Path) -> None:
     print(f"Applied attr IFTODT Android compatibility: {path}")
 
 
+def patch_tar_timezone(include_dir: Path) -> None:
+    """Hide timezone_t below API 35, where Bionic has no tzalloc/mktime_z."""
+    path = include_dir / "time.h"
+    if not path.is_file():
+        raise SystemExit(f"Android sysroot time.h not found: {path}")
+
+    content = path.read_text()
+    start = "struct __timezone_t;"
+    typedef = "typedef struct __timezone_t* timezone_t;"
+
+    if "#if __ANDROID_API__ >= 35\n" + start in content:
+        print("Already applied: Android timezone_t API-level guard")
+        return
+
+    if content.count(start) != 1 or content.count(typedef) != 1:
+        raise SystemExit(
+            "Expected one timezone_t declaration pair in Android time.h; refusing to patch."
+        )
+
+    patched = content.replace(
+        start,
+        "#if __ANDROID_API__ >= 35\n" + start,
+        1,
+    )
+    patched = patched.replace(typedef, typedef + "\n#endif /* __ANDROID_API__ >= 35 */", 1)
+
+    original_mode = stat.S_IMODE(path.stat().st_mode)
+    try:
+        path.chmod(original_mode | stat.S_IWUSR)
+        path.write_text(patched)
+    finally:
+        path.chmod(original_mode)
+
+    print(f"Applied Android timezone_t API-level guard: {path}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("package", choices=("perl", "attr", "libacl"))
+    parser.add_argument("package", choices=("perl", "attr", "libacl", "tar"))
     parser.add_argument("source_dir", type=Path)
     args = parser.parse_args()
 
@@ -78,6 +114,8 @@ def main() -> None:
         patch_perl(args.source_dir)
     elif args.package in ("attr", "libacl"):
         patch_attr(args.source_dir)
+    elif args.package == "tar":
+        patch_tar_timezone(args.source_dir)
 
 
 if __name__ == "__main__":
