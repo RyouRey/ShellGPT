@@ -166,9 +166,50 @@ extern int mblen(const char *s, size_t n);
         path.chmod(original_mode)
     print(f"Applied procps Android mblen declaration: {path}")
 
+def patch_bash(source_dir: Path) -> None:
+    """Disable unavailable group enumeration and declare support mblen on Android."""
+    bashline = source_dir / "bashline.c"
+    if not bashline.is_file():
+        raise SystemExit(f"Bash bashline.c not found: {bashline}")
+    content = bashline.read_text()
+    group_guard = "#if defined (__WIN32__) || defined (__OPENNT) || !defined (HAVE_GRP_H)"
+    android_guard = "#if defined (__WIN32__) || defined (__OPENNT) || !defined (HAVE_GRP_H) || defined (__ANDROID__)"
+    if android_guard not in content:
+        if content.count(group_guard) != 1:
+            raise SystemExit("Bash group completion guard not found exactly once; refusing to patch.")
+        original_mode = stat.S_IMODE(bashline.stat().st_mode)
+        try:
+            bashline.chmod(original_mode | stat.S_IWUSR)
+            bashline.write_text(content.replace(group_guard, android_guard, 1))
+        finally:
+            bashline.chmod(original_mode)
+
+    locale = source_dir / "locale.c"
+    if not locale.is_file():
+        raise SystemExit(f"Bash locale.c not found: {locale}")
+    content = locale.read_text()
+    marker = "#include <errno.h>"
+    declaration = """#ifdef __ANDROID__
+/* Bionic API 24 omits the prototype; libandroid-support provides mblen. */
+extern int mblen(const char *s, size_t n);
+#endif"""
+    if declaration not in content:
+        if content.count(marker) != 1:
+            raise SystemExit("Bash locale.c errno include not found exactly once; refusing to patch.")
+        original_mode = stat.S_IMODE(locale.stat().st_mode)
+        try:
+            locale.chmod(original_mode | stat.S_IWUSR)
+            locale.write_text(content.replace(marker, marker + "\\n\\n" + declaration, 1))
+        finally:
+            locale.chmod(original_mode)
+
+    if android_guard not in bashline.read_text() or declaration not in locale.read_text():
+        raise SystemExit("Bash Android compatibility patch verification failed.")
+    print("Applied Bash Android group-enumeration and mblen compatibility patches.")
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("package", choices=("perl", "attr", "libacl", "tar", "dpkg", "procps"))
+    parser.add_argument("package", choices=("perl", "attr", "libacl", "tar", "dpkg", "procps", "bash"))
     parser.add_argument("source_dir", type=Path)
     args = parser.parse_args()
 
@@ -182,6 +223,8 @@ def main() -> None:
         patch_dpkg(args.source_dir)
     elif args.package == "procps":
         patch_procps(args.source_dir)
+    elif args.package == "bash":
+        patch_bash(args.source_dir)
 
 
 if __name__ == "__main__":
