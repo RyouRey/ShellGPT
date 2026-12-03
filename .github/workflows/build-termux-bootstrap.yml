@@ -25,7 +25,8 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: termux/termux-packages
-          ref: master
+          # Pin to the exact upstream revision used by Build #47 for reproducibility.
+          ref: 463d49939b992e4ea5acd12e636c4053fb8b3377
           path: termux-packages
 
       - name: Redirect Savannah download sources
@@ -423,6 +424,25 @@ jobs:
               print("Integrated tar Android timezone API-level compatibility hook.")
           else:
               print("tar timezone compatibility hook already present.")
+
+          # dpkg's sync_file_range calls are optional writeback hints. Bionic
+          # exposes this API from API 26, but the bootstrap sysroot targets API 24.
+          # Preserve dpkg's existing pre-configure actions and add the source patch.
+          dpkg_path = Path("packages/dpkg/build.sh")
+          dpkg_content = dpkg_path.read_text()
+          dpkg_call = '\tpython3 "$TERMUX_SCRIPTDIR/scripts/ci/patch-termux-compat.py" dpkg "$TERMUX_PKG_SRCDIR"'
+          if dpkg_call not in dpkg_content:
+              lines = dpkg_content.splitlines(keepends=True)
+              matches = [i for i, line in enumerate(lines)
+                         if line.lstrip().startswith("sed -i")
+                         and "scripts/dpkg-architecture.pl" in line]
+              if len(matches) != 1:
+                  raise SystemExit("Expected one dpkg architecture rewrite in pre-configure; refusing to patch.")
+              lines.insert(matches[0] + 1, dpkg_call + "\\n")
+              dpkg_path.write_text("".join(lines))
+              print("Integrated dpkg sync_file_range Android compatibility hook.")
+          else:
+              print("dpkg sync_file_range compatibility hook already present.")
           PY
 
           grep -n -A4 'termux_step_pre_configure()' packages/perl/build.sh
