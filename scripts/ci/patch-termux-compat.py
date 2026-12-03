@@ -14,17 +14,10 @@ def patch_perl(source_dir: Path) -> None:
 
     content = path.read_text()
     marker = "RETVAL = ctermid(s);"
-    replacement = """#ifdef __ANDROID__
-        /* Bionic does not provide ctermid(); POSIX specifies /dev/tty. */
-        if (s != NULL) {
-            strcpy(s, "/dev/tty");
-            RETVAL = s;
-        } else {
-            RETVAL = (char *)"/dev/tty";
-        }
-#else
-        RETVAL = ctermid(s);
-#endif"""
+    # This helper runs only for the Android target. Keep the replacement as a
+    # plain C expression: xsubpp parses preprocessor conditionals in XS files
+    # before the target C compiler sees them.
+    replacement = """RETVAL = s ? (strcpy(s, "/dev/tty"), s) : (char *)"/dev/tty";"""
 
     if replacement in content:
         print("Already applied: Perl ctermid Android compatibility")
