@@ -378,6 +378,21 @@ jobs:
               raise SystemExit("Expected Perl pre-configure hook not found exactly once; refusing to patch.")
           path.write_text(content.replace(old, new, 1))
           print("Integrated Perl ctermid helper into the actual package build hook.")
+
+          # attr 2.6.0 uses glibc's IFTODT helper, which Bionic does not expose.
+          # Apply an equivalent Linux file-type conversion after source extraction.
+          attr_path = Path("packages/attr/build.sh")
+          attr_content = attr_path.read_text()
+          attr_hook = """
+          termux_step_pre_configure() {
+          \tpython3 "$TERMUX_SCRIPTDIR/scripts/ci/patch-termux-compat.py" attr "$TERMUX_PKG_SRCDIR"
+          }
+          """
+          if "patch-termux-compat.py\" attr " not in attr_content:
+              attr_path.write_text(attr_content.rstrip() + "\\n\\n" + attr_hook.lstrip())
+              print("Integrated attr IFTODT Android compatibility hook.")
+          else:
+              print("attr IFTODT compatibility hook already present.")
           PY
 
           grep -n -A4 'termux_step_pre_configure()' packages/perl/build.sh
