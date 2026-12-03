@@ -389,7 +389,7 @@ jobs:
           }
           """
           if "patch-termux-compat.py\" attr " not in attr_content:
-              attr_path.write_text(attr_content.rstrip() + "\\n\\n" + attr_hook.lstrip())
+              attr_path.write_text(attr_content.rstrip() + chr(10) + chr(10) + attr_hook.lstrip())
               print("Integrated attr IFTODT Android compatibility hook.")
           else:
               print("attr IFTODT compatibility hook already present.")
