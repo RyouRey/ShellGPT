@@ -88,11 +88,11 @@ jobs:
 
           python3 - <<'PY'
           from pathlib import Path
+          import re
 
           path = Path("packages/libandroid-posix-semaphore/semaphore.c")
           content = path.read_text()
 
-          # Android's NDK paths.h may not define _PATH_TMP.
           include = "#include <paths.h>     // _PATH_TMP"
           fallback = """#include <paths.h>     // _PATH_TMP
 
@@ -103,19 +103,22 @@ jobs:
               raise SystemExit("Could not find the expected paths.h include; refusing to patch.")
           content = content.replace(include, fallback, 1)
 
-          # The public symbols are aliases; implementations need distinct names.
-          replacements = {
-              "sem_t *sem_open(const char *name, int flags, ...)": "sem_t *libandroid_sem_open(const char *name, int flags, ...)",
-              "int sem_close(sem_t *sem)": "int libandroid_sem_close(sem_t *sem)",
-              "int sem_unlink(const char *name)": "int libandroid_sem_unlink(const char *name)",
-          }
-          for old, new in replacements.items():
-              if content.count(old) != 1:
-                  raise SystemExit(f"Expected exactly one implementation signature: {old}")
-              content = content.replace(old, new, 1)
+          # Rename only function definitions (the alias declarations stay public).
+          patterns = [
+              (r"(?m)^sem_t \*sem_open\(const char \*name, int flags, \.\.\.\)\n\{",
+               "sem_t *libandroid_sem_open(const char *name, int flags, ...)\n{"),
+              (r"(?m)^int sem_close\(sem_t \*sem\)\n\{",
+               "int libandroid_sem_close(sem_t *sem)\n{"),
+              (r"(?m)^int sem_unlink\(const char \*name\)\n\{",
+               "int libandroid_sem_unlink(const char *name)\n{"),
+          ]
+          for pattern, replacement in patterns:
+              content, count = re.subn(pattern, lambda _: replacement, content, count=1)
+              if count != 1:
+                  raise SystemExit(f"Could not locate implementation definition: {pattern}")
 
           path.write_text(content)
-          print("Patched _PATH_TMP and separated semaphore implementations from public aliases.")
+          print("Patched _PATH_TMP and separated implementations from public aliases.")
           PY
 
           grep -nE '(_PATH_TMP|libandroid_sem_(open|close|unlink))' packages/libandroid-posix-semaphore/semaphore.c
