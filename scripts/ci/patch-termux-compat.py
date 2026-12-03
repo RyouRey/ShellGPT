@@ -199,7 +199,7 @@ extern int mblen(const char *s, size_t n);
         original_mode = stat.S_IMODE(locale.stat().st_mode)
         try:
             locale.chmod(original_mode | stat.S_IWUSR)
-            locale.write_text(content.replace(marker, marker + "\\n\\n" + declaration, 1))
+            locale.write_text(content.replace(marker, marker + "\n\n" + declaration, 1))
         finally:
             locale.chmod(original_mode)
 
