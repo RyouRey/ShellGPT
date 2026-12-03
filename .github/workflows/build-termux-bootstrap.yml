@@ -477,6 +477,20 @@ jobs:
               print("Integrated dpkg sync_file_range Android compatibility hook.")
           else:
               print("dpkg sync_file_range compatibility hook already present.")
+
+          # procps already links libandroid-support for older Android APIs,
+          # which supplies mblen; API 24 Bionic's headers omit its prototype.
+          procps_path = Path("packages/procps/build.sh")
+          procps_content = procps_path.read_text()
+          mblen_link = '\t# older than Android 8 don\'t have mblen normally\n\tLDFLAGS+=" -landroid-support"'
+          procps_call = '\tpython3 "$TERMUX_SCRIPTDIR/scripts/ci/patch-termux-compat.py" procps "$TERMUX_PKG_SRCDIR"'
+          if procps_call not in procps_content:
+              if procps_content.count(mblen_link) != 1:
+                  raise SystemExit("Expected procps Android mblen support block not found exactly once; refusing to patch.")
+              procps_path.write_text(procps_content.replace(mblen_link, mblen_link + "\\n" + procps_call, 1))
+              print("Integrated procps Android mblen declaration patch.")
+          else:
+              print("procps mblen compatibility hook already present.")
           PY
 
           grep -n -A4 'termux_step_pre_configure()' packages/perl/build.sh
