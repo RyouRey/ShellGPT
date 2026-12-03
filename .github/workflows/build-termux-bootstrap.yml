@@ -6,6 +6,7 @@ on:
   push:
     paths:
       - '.github/workflows/build-termux-bootstrap.yml'
+      - 'scripts/ci/**'
 
 permissions:
   contents: read
@@ -351,14 +352,37 @@ jobs:
         run: |
           set -euo pipefail
 
-          # Keep patch logic in a standalone, syntax-checkable helper.
-          python3 -m py_compile "$GITHUB_WORKSPACE/shellgpt/scripts/ci/patch-termux-compat.py"
+          HELPER="$GITHUB_WORKSPACE/shellgpt/scripts/ci/patch-termux-compat.py"
+          python3 -m py_compile "$HELPER"
 
-          # Execute from the Termux packages checkout context. The helper uses
-          # TERMUX_PKG_SRCDIR when invoked by the package build hook; the Perl
-          # source is patched after source extraction in the package build.
-          echo "Compatibility helper syntax validation passed."
-          
+          # The Termux checkout is mounted into the build container. Install
+          # the helper there so Perl's package hook can call it after extraction.
+          mkdir -p scripts/ci
+          install -m 0755 "$HELPER" scripts/ci/patch-termux-compat.py
+
+          # Patch the upstream Perl pre-configure hook. At this point
+          # TERMUX_PKG_SRCDIR exists, so POSIX.xs can be changed before make.
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("packages/perl/build.sh")
+          content = path.read_text()
+          old = """termux_step_pre_configure() {
+          \tsed -i "s/-D_LARGEFILE_SOURCE/-D_LARGEFILE64_SOURCE -D_GNU_SOURCE/g" $(grep -srl "\\-D_LARGEFILE_SOURCE")
+          }"""
+          new = """termux_step_pre_configure() {
+          \tsed -i "s/-D_LARGEFILE_SOURCE/-D_LARGEFILE64_SOURCE -D_GNU_SOURCE/g" $(grep -srl "\\-D_LARGEFILE_SOURCE")
+          \tpython3 "$TERMUX_SCRIPTDIR/ci/patch-termux-compat.py" perl "$TERMUX_PKG_SRCDIR"
+          }"""
+          if content.count(old) != 1:
+              raise SystemExit("Expected Perl pre-configure hook not found exactly once; refusing to patch.")
+          path.write_text(content.replace(old, new, 1))
+          print("Integrated Perl ctermid helper into the actual package build hook.")
+          PY
+
+          grep -n -A4 'termux_step_pre_configure()' packages/perl/build.sh
+          echo "Android Bionic compatibility helper installed and wired."
+
       - name: Build ARM64 bootstrap
         working-directory: termux-packages
         shell: bash
