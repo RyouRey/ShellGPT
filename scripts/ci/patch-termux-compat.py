@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import stat
 from pathlib import Path
 
 
@@ -35,7 +36,14 @@ def patch_perl(source_dir: Path) -> None:
             f"Perl ctermid patch expected exactly one match, found {count}: {path}"
         )
 
-    path.write_text(content.replace(marker, replacement, 1))
+    # Upstream source archives may mark files read-only. Temporarily add
+    # owner-write permission, apply the narrow patch, then restore the mode.
+    original_mode = stat.S_IMODE(path.stat().st_mode)
+    try:
+        path.chmod(original_mode | stat.S_IWUSR)
+        path.write_text(content.replace(marker, replacement, 1))
+    finally:
+        path.chmod(original_mode)
     print(f"Applied Perl ctermid Android compatibility: {path}")
 
 
