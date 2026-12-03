@@ -371,11 +371,13 @@ jobs:
           source = Path(sys.argv[1])
           text = source.read_text()
           old_call = "\tRETVAL = ctermid(s);"
-          new_call = """#ifdef __ANDROID__
-          \tRETVAL = (char *)"/dev/tty";
-          #else
-          \tRETVAL = ctermid(s);
-          #endif"""
+          new_call = "\n".join([
+              "#ifdef __ANDROID__",
+              "\tRETVAL = (char *)\"/dev/tty\";",
+              "#else",
+              "\tRETVAL = ctermid(s);",
+              "#endif",
+          ])
           if text.count(old_call) != 1:
               raise SystemExit("Expected exactly one POSIX::ctermid call; refusing to patch.")
           source.write_text(text.replace(old_call, new_call, 1))
