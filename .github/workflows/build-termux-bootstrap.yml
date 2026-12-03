@@ -408,6 +408,21 @@ jobs:
               print("Integrated libacl IFTODT Android compatibility hook.")
           else:
               print("libacl IFTODT compatibility hook already present.")
+
+          # NDK r27+ exposes timezone_t even when targeting API < 35, while
+          # tzalloc/mktime_z are only available from API 35. Hide the type
+          # below API 35 so gnulib selects its portable replacement.
+          tar_path = Path("packages/tar/build.sh")
+          tar_content = tar_path.read_text()
+          old_tar = "\tautoreconf -fi"
+          new_tar = '\tpython3 "$TERMUX_SCRIPTDIR/scripts/ci/patch-termux-compat.py" tar "$TERMUX_STANDALONE_TOOLCHAIN/sysroot/usr/include"\n\tautoreconf -fi'
+          if tar_content.count(old_tar) != 1:
+              raise SystemExit("Expected one tar autoreconf pre-configure line; refusing to patch.")
+          if "patch-termux-compat.py\" tar " not in tar_content:
+              tar_path.write_text(tar_content.replace(old_tar, new_tar, 1))
+              print("Integrated tar Android timezone API-level compatibility hook.")
+          else:
+              print("tar timezone compatibility hook already present.")
           PY
 
           grep -n -A4 'termux_step_pre_configure()' packages/perl/build.sh
