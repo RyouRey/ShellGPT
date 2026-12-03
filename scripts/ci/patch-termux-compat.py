@@ -104,9 +104,41 @@ def patch_tar_timezone(include_dir: Path) -> None:
     print(f"Applied Android timezone_t API-level guard: {path}")
 
 
+
+def patch_dpkg(source_dir: Path) -> None:
+    """Disable sync_file_range hints on Android API < 26/Bionic targets.
+
+    dpkg performs a later fsync() for data integrity. sync_file_range() here
+    is only an asynchronous writeback hint, and Bionic exposes it starting at
+    API 26 while this bootstrap toolchain targets API 24.
+    """
+    path = source_dir / "src/main/archives.c"
+    if not path.is_file():
+        raise SystemExit(f"dpkg archives.c not found: {path}")
+
+    content = path.read_text()
+    guards = (
+        "#if defined(SYNC_FILE_RANGE_WRITE)",
+        "#if defined(SYNC_FILE_RANGE_WAIT_BEFORE)",
+    )
+    for marker in guards:
+        replacement = marker + " && !defined(__ANDROID__)"
+        if replacement in content:
+            continue
+        count = content.count(marker)
+        if count != 1:
+            raise SystemExit(
+                f"dpkg sync_file_range guard expected exactly one match, "
+                f"found {count}: {marker} in {path}"
+            )
+        content = content.replace(marker, replacement, 1)
+
+    path.write_text(content)
+    print(f"Applied dpkg Android sync_file_range fallback: {path}")
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("package", choices=("perl", "attr", "libacl", "tar"))
+    parser.add_argument("package", choices=("perl", "attr", "libacl", "tar", "dpkg"))
     parser.add_argument("source_dir", type=Path)
     args = parser.parse_args()
 
@@ -116,6 +148,8 @@ def main() -> None:
         patch_attr(args.source_dir)
     elif args.package == "tar":
         patch_tar_timezone(args.source_dir)
+    elif args.package == "dpkg":
+        patch_dpkg(args.source_dir)
 
 
 if __name__ == "__main__":
