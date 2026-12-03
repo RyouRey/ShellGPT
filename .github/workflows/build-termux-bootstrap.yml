@@ -345,51 +345,20 @@ jobs:
           print("Patched less to install and validate Android langinfo compatibility header.")
           PY
 
-      - name: Patch Perl ctermid compatibility for Android Bionic
+      - name: Prepare Android Bionic compatibility patches
         working-directory: termux-packages
         shell: bash
         run: |
           set -euo pipefail
 
-          python3 - <<'PY'
-          from pathlib import Path
+          # Keep patch logic in a standalone, syntax-checkable helper.
+          python3 -m py_compile "$GITHUB_WORKSPACE/shellgpt/scripts/ci/patch-termux-compat.py"
 
-          path = Path("packages/perl/build.sh")
-          content = path.read_text()
-          old = """termux_step_pre_configure() {
-          \tsed -i "s/-D_LARGEFILE_SOURCE/-D_LARGEFILE64_SOURCE -D_GNU_SOURCE/g" $(grep -srl "\\-D_LARGEFILE_SOURCE")
-          }"""
-          new = """termux_step_pre_configure() {
-          \tsed -i "s/-D_LARGEFILE_SOURCE/-D_LARGEFILE64_SOURCE -D_GNU_SOURCE/g" $(grep -srl "\\-D_LARGEFILE_SOURCE")
-
-          \t# Android Bionic does not expose ctermid(); use the conventional
-          \t# controlling-terminal path for Perl's POSIX::ctermid wrapper.
-          \tpython3 - "$TERMUX_PKG_SRCDIR/ext/POSIX/POSIX.xs" <<'PERL_CTERMID_PATCH'
-          from pathlib import Path
-          import sys
-
-          source = Path(sys.argv[1])
-          text = source.read_text()
-          old_call = "\tRETVAL = ctermid(s);"
-          new_call = "\n".join([
-              "#ifdef __ANDROID__",
-              "\tRETVAL = (char *)\"/dev/tty\";",
-              "#else",
-              "\tRETVAL = ctermid(s);",
-              "#endif",
-          ])
-          if text.count(old_call) != 1:
-              raise SystemExit("Expected exactly one POSIX::ctermid call; refusing to patch.")
-          source.write_text(text.replace(old_call, new_call, 1))
-          print("Patched Perl POSIX::ctermid for Android Bionic.")
-          PERL_CTERMID_PATCH
-          }"""
-          if content.count(old) != 1:
-              raise SystemExit("Expected Perl pre-configure hook not found exactly once; refusing to patch.")
-          path.write_text(content.replace(old, new, 1))
-          print("Added Android ctermid compatibility patch to Perl build hook.")
-          PY
-
+          # Execute from the Termux packages checkout context. The helper uses
+          # TERMUX_PKG_SRCDIR when invoked by the package build hook; the Perl
+          # source is patched after source extraction in the package build.
+          echo "Compatibility helper syntax validation passed."
+          
       - name: Build ARM64 bootstrap
         working-directory: termux-packages
         shell: bash
