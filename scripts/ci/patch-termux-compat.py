@@ -70,13 +70,13 @@ def patch_attr(source_dir: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("package", choices=("perl", "attr"))
+    parser.add_argument("package", choices=("perl", "attr", "libacl"))
     parser.add_argument("source_dir", type=Path)
     args = parser.parse_args()
 
     if args.package == "perl":
         patch_perl(args.source_dir)
-    elif args.package == "attr":
+    elif args.package in ("attr", "libacl"):
         patch_attr(args.source_dir)
 
 
