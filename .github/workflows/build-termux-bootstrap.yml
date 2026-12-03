@@ -372,7 +372,7 @@ jobs:
           }"""
           new = """termux_step_pre_configure() {
           \tsed -i "s/-D_LARGEFILE_SOURCE/-D_LARGEFILE64_SOURCE -D_GNU_SOURCE/g" $(grep -srl "\\-D_LARGEFILE_SOURCE")
-          \tpython3 "$TERMUX_SCRIPTDIR/ci/patch-termux-compat.py" perl "$TERMUX_PKG_SRCDIR"
+          \tpython3 "$TERMUX_SCRIPTDIR/scripts/ci/patch-termux-compat.py" perl "$TERMUX_PKG_SRCDIR"
           }"""
           if content.count(old) != 1:
               raise SystemExit("Expected Perl pre-configure hook not found exactly once; refusing to patch.")
