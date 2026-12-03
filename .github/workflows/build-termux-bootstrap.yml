@@ -491,6 +491,20 @@ jobs:
               print("Integrated procps Android mblen declaration patch.")
           else:
               print("procps mblen compatibility hook already present.")
+
+          # Bash group-name completion uses unavailable Bionic group enumeration.
+          # Keep the rest of Bash completion and use libandroid-support's mblen.
+          bash_path = Path("packages/bash/build.sh")
+          bash_content = bash_path.read_text()
+          bash_marker = '\texport CC_FOR_BUILD="clang-${TERMUX_HOST_LLVM_MAJOR_VERSION}"'
+          bash_call = '\tpython3 "$TERMUX_SCRIPTDIR/scripts/ci/patch-termux-compat.py" bash "$TERMUX_PKG_SRCDIR"'
+          if bash_call not in bash_content:
+              if bash_content.count(bash_marker) != 1:
+                  raise SystemExit("Expected Bash pre-configure compiler setup not found exactly once; refusing to patch.")
+              bash_path.write_text(bash_content.replace(bash_marker, bash_marker + "\\n" + bash_call, 1))
+              print("Integrated Bash Android Bionic compatibility hook.")
+          else:
+              print("Bash Android compatibility hook already present.")
           PY
 
           grep -n -A4 'termux_step_pre_configure()' packages/perl/build.sh
