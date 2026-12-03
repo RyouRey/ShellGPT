@@ -106,7 +106,7 @@ def patch_tar_timezone(include_dir: Path) -> None:
 
 
 def patch_dpkg(source_dir: Path) -> None:
-    """Disable sync_file_range hints on Android API < 26/Bionic targets.
+    """Disable sync_file_range hints for Android Bionic targets.
 
     dpkg performs a later fsync() for data integrity. sync_file_range() here
     is only an asynchronous writeback hint, and Bionic exposes it starting at
