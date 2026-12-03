@@ -336,11 +336,11 @@ jobs:
           if setting in content:
               print("findutils endpwent configure override already present.")
           elif content.count(marker) == 1:
-              content = content.replace(marker, marker + "\\n" + setting, 1)
+              content = content.replace(marker, marker + "\n" + setting, 1)
               path.write_text(content)
               print("Disabled endpwent detection for Android findutils build.")
           elif content.count(marker) == 0:
-              content = content.rstrip() + "\\n\\ntermux_step_pre_configure() {\\n" + setting + "\\n}\\n"
+              content = content.rstrip() + "\n\ntermux_step_pre_configure() {\n" + setting + "\n}\n"
               path.write_text(content)
               print("Added Android findutils pre-configure hook for endpwent.")
           else:
