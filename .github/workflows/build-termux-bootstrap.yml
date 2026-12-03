@@ -501,7 +501,7 @@ jobs:
           if bash_call not in bash_content:
               if bash_content.count(bash_marker) != 1:
                   raise SystemExit("Expected Bash pre-configure compiler setup not found exactly once; refusing to patch.")
-              bash_path.write_text(bash_content.replace(bash_marker, bash_marker + "\\n" + bash_call, 1))
+              bash_path.write_text(bash_content.replace(bash_marker, bash_marker + "\n" + bash_call, 1))
               print("Integrated Bash Android Bionic compatibility hook.")
           else:
               print("Bash Android compatibility hook already present.")
