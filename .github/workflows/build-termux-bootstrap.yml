@@ -229,7 +229,7 @@ jobs:
           path = Path("packages/coreutils/build.sh")
           content = path.read_text()
           marker = "termux_step_pre_configure() {"
-          replacement = marker + """\n\texport ac_cv_func_endpwent=no\n\t# coreutils tests HAVE_NL_LANGINFO, but its ls.c include is gated by\n\t# HAVE_LANGINFO_CODESET. Include the compatibility header whenever the\n\t# function is enabled so ABMON_1/nl_langinfo are declared.\n\tsed -i 's/^#if HAVE_LANGINFO_CODESET$/#if HAVE_LANGINFO_CODESET || HAVE_NL_LANGINFO/' \\\n\t\t\"$TERMUX_PKG_SRCDIR/src/ls.c\"\n"""
+          replacement = marker + """\n\texport ac_cv_func_endpwent=no\n\t# Android's compatibility header declares nl_langinfo/ABMON_1, but\n\t# upstream guards its inclusion in these files using HAVE_LANGINFO_CODESET.\n\t# The configure test can enable HAVE_NL_LANGINFO independently, so use\n\t# the compatibility header in both ls.c and sort.c when that function exists.\n\tfor source in ls.c sort.c; do\n\t\tsed -i 's/^#if HAVE_LANGINFO_CODESET$/#if HAVE_LANGINFO_CODESET || HAVE_NL_LANGINFO/' \\\n\t\t\t\"$TERMUX_PKG_SRCDIR/src/$source\"\n\tdone\n"""
           if content.count(marker) != 1:
               raise SystemExit("Expected one coreutils pre-configure hook; refusing to patch.")
           if "ac_cv_func_endpwent=no" in content:
