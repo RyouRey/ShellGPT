@@ -438,7 +438,7 @@ jobs:
                          and "scripts/dpkg-architecture.pl" in line]
               if len(matches) != 1:
                   raise SystemExit("Expected one dpkg architecture rewrite in pre-configure; refusing to patch.")
-              lines.insert(matches[0] + 1, dpkg_call + "\\n")
+              lines.insert(matches[0] + 1, dpkg_call + "\n")
               dpkg_path.write_text("".join(lines))
               print("Integrated dpkg sync_file_range Android compatibility hook.")
           else:
