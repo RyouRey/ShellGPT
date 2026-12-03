@@ -317,6 +317,34 @@ jobs:
               print("Disabled endpwent detection for Android coreutils build.")
           PY
 
+      - name: Fix less langinfo compatibility for Android Bionic
+        working-directory: termux-packages
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("packages/less/build.sh")
+          content = path.read_text()
+          old = """termux_step_pre_configure() {
+          \tautoreconf -fi
+          }"""
+          new = """termux_step_pre_configure() {
+          \t# Android Bionic lacks langinfo.h; provide Termux' compatibility header
+          \t# before configure tests and compilation of less.
+          \tinstall -Dm644 "$TERMUX_SCRIPTDIR/ndk-patches/langinfo.h" "$TERMUX_PREFIX/include/langinfo.h"
+          \tprintf '%s\\n' '#include <langinfo.h>' 'int main(void) { return nl_langinfo(CODESET) == 0; }' | \\
+          \t\t$CC $CPPFLAGS $CFLAGS -Werror=implicit-function-declaration -fsyntax-only -x c -
+          \tautoreconf -fi
+          }"""
+          if content.count(old) != 1:
+              raise SystemExit("Expected less pre-configure hook not found exactly once; refusing to patch.")
+          path.write_text(content.replace(old, new, 1))
+          print("Patched less to install and validate Android langinfo compatibility header.")
+          PY
+
       - name: Build ARM64 bootstrap
         working-directory: termux-packages
         shell: bash
