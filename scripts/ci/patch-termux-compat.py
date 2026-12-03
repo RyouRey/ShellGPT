@@ -40,14 +40,44 @@ def patch_perl(source_dir: Path) -> None:
     print(f"Applied Perl ctermid Android compatibility: {path}")
 
 
+def patch_attr(source_dir: Path) -> None:
+    path = source_dir / "libmisc/walk_tree.c"
+    if not path.is_file():
+        raise SystemExit(f"attr walk_tree.c not found: {path}")
+
+    content = path.read_text()
+    marker = "dirtype = IFTODT(st.st_mode);"
+    replacement = "dirtype = (st.st_mode & S_IFMT) >> 12;"
+
+    if replacement in content:
+        print("Already applied: attr IFTODT Android compatibility")
+        return
+
+    count = content.count(marker)
+    if count != 1:
+        raise SystemExit(
+            f"attr IFTODT patch expected exactly one match, found {count}: {path}"
+        )
+
+    original_mode = stat.S_IMODE(path.stat().st_mode)
+    try:
+        path.chmod(original_mode | stat.S_IWUSR)
+        path.write_text(content.replace(marker, replacement, 1))
+    finally:
+        path.chmod(original_mode)
+    print(f"Applied attr IFTODT Android compatibility: {path}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("package", choices=("perl",))
+    parser.add_argument("package", choices=("perl", "attr"))
     parser.add_argument("source_dir", type=Path)
     args = parser.parse_args()
 
     if args.package == "perl":
         patch_perl(args.source_dir)
+    elif args.package == "attr":
+        patch_attr(args.source_dir)
 
 
 if __name__ == "__main__":
