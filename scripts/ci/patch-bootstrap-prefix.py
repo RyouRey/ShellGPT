@@ -95,11 +95,11 @@ def rewrite_text(data: bytes, member_name: str = "") -> tuple[bytes, int]:
     elif member_name == "bin/termux-open":
         special_replacements = {
             b'''am broadcast --user "$TERMUX__USER_ID" \\
-    -a "$ACTION" \\
-    -n "com.termux/com.termux.app.TermuxOpenReceiver" \\
-    $EXTRAS \\
-    -d "$FILE" \\
-    > /dev/null''':
+\t-a "$ACTION" \\
+\t-n "com.termux/com.termux.app.TermuxOpenReceiver" \\
+\t$EXTRAS \\
+\t-d "$FILE" \\
+\t> /dev/null''':
             b'''case "$ACTION" in
     android.intent.action.VIEW) ;;
     *)
@@ -125,9 +125,9 @@ am start --user "$TERMUX__USER_ID" \\
     elif member_name == "bin/termux-setup-storage":
         special_replacements = {
             b'''am broadcast --user "$TERMUX__USER_ID" \\
-    -a "com.termux.app.reload_style" \\
-    --es "com.termux.app.reload_style" "storage" \\
-     "com.termux" > /dev/null''':
+\t-a "com.termux.app.reload_style" \\
+\t--es "com.termux.app.reload_style" "storage" \\
+\t "com.termux" > /dev/null''':
             b'''echo "ShellGPT storage setup is not implemented yet. Android shared-storage access requires an app-mediated Storage Access Framework permission flow." >&2
 exit 1'''
         }
