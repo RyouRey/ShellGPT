@@ -291,3 +291,102 @@ This correction is deliberately limited to the regression test. It does not chan
 - [ ] Verify ZIP and SHA256 artifact upload.
 
 Do not mark libtirpc or the bootstrap as fixed based solely on this test correction. #70 and #71 never reached compilation.
+
+
+---
+
+# Bootstrap workflow failure #72
+
+- Recorded: 2026-12-04
+- Repository: `RyouRey/ShellGPT`
+- Branch: `fix/bootstrap-ci-hardening`
+- Workflow: `.github/workflows/build-termux-bootstrap.yml`
+- Run: https://github.com/RyouRey/ShellGPT/actions/runs/47332413344
+- Run ID: `47332413344`
+- Commit tested: `7434744bf657a81fb1f0f9df1ed5809387f93f8b`
+- Job ID: `145039150958`
+
+## Confirmed result and progression
+
+Run #72 completed with failure in **Build ARM64 bootstrap**, not in the preparation step.
+
+Passed:
+- Checkout and setup steps.
+- All Android Bionic compatibility preparation hooks.
+- libtirpc regression test: `test_modern_definition_and_idempotence ... ok`.
+- Helper idempotency check: first invocation applied the fallback; second invocation reported it was already applied.
+- Actual pinned libtirpc 1.3.8 source patch application:
+  `Applied libtirpc Android API 24 group-enumeration fallback: /home/builder/.termux-build/libtirpc/src/src/netnamer.c`.
+- libtirpc ARM64 build: `termux - build of 'libtirpc' done`.
+
+Failed:
+- lsof 4.99.7 ARM64 compilation.
+- Artifact collection and upload were skipped.
+- The full bootstrap did not complete.
+
+Termux packages source revision used by this run:
+`463d49939b992e4ea5acd12e636c4053fb8b3377`.
+
+## Exact compiler failure
+
+The first fatal diagnostic at the end of the build is:
+
+```text
+lib/misc.c:1419:23: error: call to undeclared function 'mblen';
+ISO C99 and later do not support implicit function declarations
+ 1419 |                 lnc = mblen(sp, sl);
+      |                       ^
+1 error generated.
+make[1]: *** [Makefile:2935: lib/lsof-misc.o] Error 1
+make: *** [Makefile:1293: all] Error 2
+[*] Building 'lsof' exited with exit code 2
+Failed to build package 'lsof' for arch 'aarch64'
+```
+
+This is a compile-time missing declaration/prototype for `mblen()` in the lsof translation unit `lib/misc.c`. It is not a libtirpc failure and not a linker failure: compilation stops while creating `lib/lsof-misc.o`.
+
+## Why this is the next blocker
+
+The workflow's compatibility preparation already adds an Android-only `mblen` declaration to:
+- procps `src/pmap.c`;
+- Bash `locale.c`.
+
+Those declarations are package-local. They do not apply to lsof's separate `lib/misc.c`.
+
+The pinned Termux package recipe for lsof 4.99.7 declares:
+
+```bash
+TERMUX_PKG_DEPENDS="libandroid-support, libtirpc"
+```
+
+and its pre-configure hook only runs `autoreconf -fiv`. It does not currently add an lsof-specific declaration for `mblen`, nor does that hook explicitly add `-landroid-support` as a link flag.
+
+The log shows libandroid-support was available/built as a dependency, but dependency presence alone does not make a missing C prototype visible to the compiler. The failure occurs before the final link, so adding a library flag alone cannot fix this diagnostic.
+
+## Recommended next fix
+
+Keep the next change narrowly scoped to lsof:
+
+1. Inspect the pinned lsof 4.99.7 source around `lib/misc.c:1419` and its include list. Confirm which header is expected to declare `mblen` and whether the Android API 24 sysroot omits that declaration.
+2. Add an Android-only forward declaration in the lsof source, after the relevant standard includes and before the call, using the correct signature:
+   `extern int mblen(const char *s, size_t n);`
+   Guard it with `#ifdef __ANDROID__` so non-Android builds remain unchanged. Do not globally alter system headers.
+3. Verify the actual lsof link command and resulting symbol resolution. Since the package already depends on `libandroid-support`, check whether Termux's build environment automatically includes it. If not, add `-landroid-support` to lsof's link flags in its package hook. Do not assume the dependency declaration alone links the library.
+4. Add a small regression test for the source edit: exactly one guarded declaration, no duplicate insertion on repeated runs, and no change to non-Android code.
+5. Rebuild lsof alone for aarch64 / API 24. Confirm both compilation and final linking succeed before launching the full bootstrap.
+
+Do not change libtirpc, Bash, or procps while addressing this lsof-specific failure. Their earlier hooks passed the #72 preparation stage, and libtirpc itself built successfully in this run.
+
+## Verification checklist
+
+- [ ] Inspect pinned lsof 4.99.7 `lib/misc.c` include context.
+- [ ] Add idempotent Android-only `mblen` prototype patch to lsof.
+- [ ] Confirm whether `-landroid-support` is present in the lsof link command; add only if absent.
+- [ ] Rebuild lsof for aarch64 / Android API 24.
+- [ ] Confirm lsof install/package step succeeds.
+- [ ] Run full ARM64 bootstrap.
+- [ ] Verify ZIP and SHA256 artifact upload.
+
+## Handoff summary
+
+The libtirpc regression-test slicing bug is fixed: #72 passed the regression test, applied the patch to the real pinned libtirpc 1.3.8 source, and built libtirpc successfully. The next blocker is isolated to lsof 4.99.7: its `lib/misc.c` calls `mblen()` without a visible declaration under the API 24 headers. Resume by adding and testing a narrowly scoped Android-only declaration for lsof, then verify link resolution against libandroid-support.
