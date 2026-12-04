@@ -530,6 +530,28 @@ jobs:
           if libtirpc_content.count(libtirpc_call) != 1:
               raise SystemExit("libtirpc Android compatibility hook is not unique.")
           print("Integrated libtirpc Android API 24 compatibility hook.")
+          # lsof 4.99.7 calls mblen() in misc.c. API 24 omits its prototype;
+          # libandroid-support supplies the implementation and must be linked.
+          lsof_path = Path("packages/lsof/build.sh")
+          lsof_content = lsof_path.read_text()
+          lsof_old = "termux_step_pre_configure() {\n\tautoreconf -fiv\n}"
+          lsof_new = "\n".join([
+              "termux_step_pre_configure() {",
+              "\t# Android API 24 omits mblen's prototype; use libandroid-support.",
+              '\tLDFLAGS+=" -landroid-support"',
+              '\tpython3 "$TERMUX_SCRIPTDIR/scripts/ci/patch-termux-compat.py" lsof "$TERMUX_PKG_SRCDIR"',
+              "\tautoreconf -fiv",
+              "}",
+          ])
+          lsof_call = 'python3 "$TERMUX_SCRIPTDIR/scripts/ci/patch-termux-compat.py" lsof "$TERMUX_PKG_SRCDIR"'
+          if lsof_call not in lsof_content:
+              if lsof_content.count(lsof_old) != 1:
+                  raise SystemExit("Expected exact upstream lsof pre-configure hook; refusing to patch.")
+              lsof_content = lsof_content.replace(lsof_old, lsof_new, 1)
+              lsof_path.write_text(lsof_content)
+          if lsof_content.count(lsof_call) != 1 or lsof_content.count('LDFLAGS+=" -landroid-support"') != 1:
+              raise SystemExit("lsof Android mblen hook or linker flag is not unique.")
+          print("Integrated lsof Android mblen compatibility and libandroid-support link hook.")
           PY
 
           grep -n -A4 'termux_step_pre_configure()' packages/perl/build.sh
@@ -558,6 +580,9 @@ jobs:
           bash -n packages/bash/build.sh
           bash -n packages/command-not-found/build.sh
           grep -Fq '__TERMUX_PREFIX__' packages/command-not-found/build.sh
+          bash -n packages/lsof/build.sh
+          grep -Fq 'patch-termux-compat.py" lsof ' packages/lsof/build.sh
+          grep -Fq -- '-landroid-support' packages/lsof/build.sh
 
           echo "Android Bionic compatibility helper installed and wired."
 

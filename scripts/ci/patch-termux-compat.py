@@ -207,9 +207,53 @@ extern int mblen(const char *s, size_t n);
         raise SystemExit("Bash Android compatibility patch verification failed.")
     print("Applied Bash Android group-enumeration and mblen compatibility patches.")
 
+
+LSOF_MBLEN_DECLARATION = """#ifdef __ANDROID__
+#include <stddef.h>
+/* Android API 24 omits the mblen prototype; libandroid-support provides it. */
+extern int mblen(const char *s, size_t n);
+#endif"""
+
+
+def patch_lsof(source_dir: Path) -> None:
+    """Expose libandroid-support's mblen prototype to lsof on Android API 24."""
+    path = source_dir / "lib/misc.c"
+    if not path.is_file():
+        raise SystemExit(f"lsof misc.c not found: {path}")
+
+    content = path.read_text()
+    if LSOF_MBLEN_DECLARATION in content:
+        if content.count(LSOF_MBLEN_DECLARATION) != 1:
+            raise SystemExit("lsof mblen declaration is duplicated; refusing to continue.")
+        print("Already applied: lsof Android mblen declaration")
+        return
+
+    if "extern int mblen(" in content:
+        raise SystemExit("An unexpected mblen declaration already exists in lsof misc.c.")
+    marker = '#include "dlsof.h"'
+    if content.count(marker) != 1:
+        raise SystemExit(
+            f"lsof mblen patch expected exactly one include marker, found {content.count(marker)}: {path}"
+        )
+
+    original_mode = stat.S_IMODE(path.stat().st_mode)
+    try:
+        path.chmod(original_mode | stat.S_IWUSR)
+        path.write_text(content.replace(marker, marker + "\n\n" + LSOF_MBLEN_DECLARATION, 1))
+    finally:
+        path.chmod(original_mode)
+
+    patched = path.read_text()
+    if patched.count(LSOF_MBLEN_DECLARATION) != 1:
+        raise SystemExit("lsof Android mblen declaration verification failed.")
+    if patched.count(marker) != 1:
+        raise SystemExit("lsof include marker changed unexpectedly after patch.")
+    print(f"Applied lsof Android mblen declaration: {path}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("package", choices=("perl", "attr", "libacl", "tar", "dpkg", "procps", "bash"))
+    parser.add_argument("package", choices=("perl", "attr", "libacl", "tar", "dpkg", "procps", "bash", "lsof"))
     parser.add_argument("source_dir", type=Path)
     args = parser.parse_args()
 
@@ -225,6 +269,8 @@ def main() -> None:
         patch_procps(args.source_dir)
     elif args.package == "bash":
         patch_bash(args.source_dir)
+    elif args.package == "lsof":
+        patch_lsof(args.source_dir)
 
 
 if __name__ == "__main__":
