@@ -14,8 +14,8 @@ ANDROID_BEGIN = """#ifdef __ANDROID__
 	 * supplementary groups on this Android API 24 path.
 	 */
 	return (0);
-#else /* !__ANDROID__ */
 """
+ANDROID_ELSE = "#else /* !__ANDROID__ */"
 ANDROID_END = "#endif /* !__ANDROID__ */"
 
 
@@ -90,10 +90,11 @@ def patch_libtirpc(source_dir: Path) -> None:
         raise SystemExit(f"libtirpc netnamer.c not found: {path}")
 
     content = path.read_text()
-    if content.count(ANDROID_BEGIN) == 1 and content.count(ANDROID_END) == 1:
+    markers = (ANDROID_BEGIN, ANDROID_ELSE, ANDROID_END)
+    if all(content.count(marker) == 1 for marker in markers):
         print("Already applied: libtirpc Android API 24 group-enumeration fallback")
         return
-    if ANDROID_BEGIN in content or ANDROID_END in content:
+    if any(marker in content for marker in markers):
         raise SystemExit("Partial/duplicate libtirpc patch markers found; refusing to patch.")
 
     body_open, body_close = _locate_getgroups(content)
@@ -108,25 +109,25 @@ def patch_libtirpc(source_dir: Path) -> None:
         content[:body_open + 1]
         + "\n"
         + ANDROID_BEGIN
+        + ANDROID_ELSE
         + original_body
         + ANDROID_END
         + "\n"
         + content[body_close:]
     )
 
-    # Verify branch placement, uniqueness, and preservation of upstream code.
+    # Verify each preprocessor branch independently. ANDROID_BEGIN ends
+    # before #else; do not include the upstream branch in the Android region.
     begin = patched.index(ANDROID_BEGIN)
-    end = patched.index(ANDROID_END, begin)
-    branch = patched[begin:end]
-    else_marker = "#else /* !__ANDROID__ */"
-    if branch.count(else_marker) != 1:
-        raise SystemExit("Android/non-Android branch boundary is missing or duplicated.")
-    android_region, upstream_region = branch.split(else_marker, 1)
+    else_at = patched.index(ANDROID_ELSE, begin)
+    end = patched.index(ANDROID_END, else_at)
+    android_region = patched[begin + len(ANDROID_BEGIN):else_at]
+    upstream_region = patched[else_at + len(ANDROID_ELSE):end]
     if any(symbol in android_region for symbol in ("setgrent", "getgrent", "endgrent")):
         raise SystemExit("Unsupported group-enumeration call leaked into Android branch.")
     if any(symbol not in upstream_region for symbol in ("setgrent", "getgrent", "endgrent")):
         raise SystemExit("Original non-Android group enumeration was not preserved.")
-    if patched.count(ANDROID_BEGIN) != 1 or patched.count(ANDROID_END) != 1:
+    if any(patched.count(marker) != 1 for marker in (ANDROID_BEGIN, ANDROID_ELSE, ANDROID_END)):
         raise SystemExit("libtirpc Android patch markers are not unique.")
 
     original_mode = stat.S_IMODE(path.stat().st_mode)
@@ -138,7 +139,7 @@ def patch_libtirpc(source_dir: Path) -> None:
 
     verified = path.read_text()
     _locate_getgroups(verified)
-    if ANDROID_BEGIN not in verified or ANDROID_END not in verified:
+    if any(verified.count(marker) != 1 for marker in (ANDROID_BEGIN, ANDROID_ELSE, ANDROID_END)):
         raise SystemExit("libtirpc Android patch verification failed.")
     print(f"Applied libtirpc Android API 24 group-enumeration fallback: {path}")
 
