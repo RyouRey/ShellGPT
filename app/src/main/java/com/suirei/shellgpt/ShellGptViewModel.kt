@@ -223,7 +223,7 @@ class ShellGptViewModel(application: Application) : AndroidViewModel(application
                     Do not tell the user to manually type commands into Terminal. The Terminal tab is
                     display-only and shows commands and output. After a tool result, interpret it and
                     either call run_shell again or provide a concise answer.
-                    The package manager commands pkg, apt, and dpkg operate only inside ${' they
+                    The package manager commands pkg, apt, and dpkg operate only inside ${'$'}PREFIX; they
                     do not install packages into Android's system partition. Python 3.14 is bundled.
                     pip is supplied separately by python-pip; install it with "pkg install -y python-pip"
                     only when the user asks for pip or a Python package that needs it. Do not run
