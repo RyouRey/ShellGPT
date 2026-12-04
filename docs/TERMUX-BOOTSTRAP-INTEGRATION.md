@@ -45,7 +45,7 @@ The single persistent terminal session starts `$PREFIX/bin/bash --login -i`. The
 
 - This integration targets `arm64-v8a` only.
 - `pkg`, `apt`, and `dpkg` install and manage packages inside ShellGPT's private prefix, not Android's system partition.
-- Python and `pip` are available only after the relevant Python package is present and installed in this prefix; the presence of the package manager alone does not mean every package is preinstalled.
+- The inspected ARM64 bootstrap contains Python 3.14 (`python` and `python3` resolve to it). The `pip` command is supplied by the separate `python-pip` package in the pinned Termux packages revision; install it with `pkg install python-pip` when needed.
 - Android app sandbox and SELinux restrictions still apply. Root is not implied.
 - The bootstrap is large. Keep sufficient internal storage available.
 - Preserve upstream and package-specific license notices.
