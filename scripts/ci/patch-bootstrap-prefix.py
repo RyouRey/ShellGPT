@@ -124,10 +124,10 @@ am start --user "$TERMUX__USER_ID" \\
         }
     elif member_name == "bin/termux-open-url":
         data = (
-            b"#!/data/data/com.suirei.shellgpt/files/usr/bin/sh\\n"
-            b'if [ "$#" -ne 1 ]; then echo "ShellGPT termux-open-url accepts one URL argument." >&2; exit 1; fi\\n'
-            b'case "$1" in http://*|https://*) ;; *) echo "Only HTTP and HTTPS URLs can be opened by ShellGPT." >&2; exit 1 ;; esac\\n'
-            b'exec am start --user "${TERMUX__USER_ID:-0}" -a android.intent.action.VIEW -d "$1" > /dev/null\\n'
+            b"#!/data/data/com.suirei.shellgpt/files/usr/bin/sh\n"
+            b'if [ "$#" -ne 1 ]; then echo "ShellGPT termux-open-url accepts one URL argument." >&2; exit 1; fi\n'
+            b'case "$1" in http://*|https://*) ;; *) echo "Only HTTP and HTTPS URLs can be opened by ShellGPT." >&2; exit 1 ;; esac\n'
+            b'exec am start --user "${TERMUX__USER_ID:-0}" -a android.intent.action.VIEW -d "$1" > /dev/null\n'
         )
         total += 1
         return data, total
