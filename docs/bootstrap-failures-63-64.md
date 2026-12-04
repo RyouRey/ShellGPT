@@ -56,7 +56,7 @@ The helper's CLI requires exactly one positional argument: the extracted libtirp
 The workflow revision used this insertion:
 
 ```python
-autoreconf_marker, libtirpc_call + "\\\\n" + autoreconf_marker, 1
+autoreconf_marker, libtirpc_call + "\\n" + autoreconf_marker, 1
 ```
 
 That expression creates a literal backslash-n sequence in the generated package script rather than an actual line break. The package hook therefore did not get a clean command boundary. The subsequent commit changed it to a real newline:
