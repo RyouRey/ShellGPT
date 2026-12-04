@@ -223,7 +223,189 @@ class ShellGptViewModel(application: Application) : AndroidViewModel(application
                     Do not tell the user to manually type commands into Terminal. The Terminal tab is
                     display-only and shows commands and output. After a tool result, interpret it and
                     either call run_shell again or provide a concise answer.
-                    The package manager commands pkg, apt, and dpkg operate only inside $PREFIX; they
+                    The package manager commands pkg, apt, and dpkg operate only inside ${' they
+                    do not install packages into Android's system partition. Python 3.14 is bundled.
+                    pip is supplied separately by python-pip; install it with "pkg install -y python-pip"
+                    only when the user asks for pip or a Python package that needs it. Do not run
+                    "pkg upgrade" automatically.
+                    ShellGPT supports termux-wake-lock/unlock and HTTP/HTTPS URL opening through
+                    termux-open and termux-open-url. Do not claim support for Termux shared-storage
+                    setup, local-file sharing, interactive repository selection, theme reload, or
+                    termux-reset; those commands are intentionally disabled.
+                    Never run destructive commands (rm, rm -rf, wipe, format, dd, reboot, reset),
+                    change security settings, install/uninstall Android apps, modify system partitions,
+                    or access private user data unless the user explicitly requests that exact action.
+                    Do not invoke su or request root unless the user explicitly asks for a root operation.
+                    Never use interactive commands that wait for keyboard input. Do not use exit because
+                    the PTY must remain persistent. Keep commands focused and non-interactive.
+                """.trimIndent()
+
+                val input = org.json.JSONArray()
+                input.put(org.json.JSONObject().put("role", "developer").put("content", systemInstruction))
+                history.forEach { (role, content) ->
+                    input.put(org.json.JSONObject().put("role", role).put("content", content))
+                }
+
+                var finished = false
+                var round = 0
+                while (!finished && round < 5) {
+                    round++
+                    val response = try {
+                        chat.sendWithShellTool(model, input)
+                    } catch (toolError: Exception) {
+                        // Some SIWC model routes may accept ordinary Responses requests but
+                        // reject function tools. Do not break all chat for that capability gap.
+                        val message = toolError.message.orEmpty()
+                        if (!message.contains("HTTP 400")) throw toolError
+
+                        update { it.copy(status = "Model belum menerima Function Calling; memakai mode chat kompatibel...") }
+                        val fallbackHistory = mutableListOf(
+                            "developer" to (systemInstruction + "\\n\\nThe current model route rejected function calling. Do not claim to execute shell commands. Answer normally and explain that device command execution is temporarily unavailable on this model route.")
+                        )
+                        fallbackHistory.addAll(history)
+                        val fallbackAnswer = chat.send(model, fallbackHistory) { /* final response is set below */ }
+                        setLastAssistant(
+                            fallbackAnswer +
+                                "\\n\\n[Info] Request Function Calling ditolak oleh server. Chat biasa tetap tersedia, tetapi eksekusi terminal belum aktif." +
+                                "\\n\\n[Detail HTTP 400] " + message
+                        )
+                        finished = true
+                        break
+                    }
+                    val outputItems = response.optJSONArray("output") ?: org.json.JSONArray()
+                    var toolCalls = 0
+                    val toolResults = StringBuilder()
+                    val assistantText = StringBuilder()
+
+                    // Preserve the model's response items in the next request as required by Responses API.
+                    for (i in 0 until outputItems.length()) {
+                        val item = outputItems.optJSONObject(i) ?: continue
+                        input.put(item)
+                        when (item.optString("type")) {
+                            "function_call" -> {
+                                if (item.optString("name") != "run_shell") continue
+                                toolCalls++
+                                val callId = item.optString("call_id")
+                                val args = try { org.json.JSONObject(item.optString("arguments")) }
+                                    catch (_: Exception) { org.json.JSONObject() }
+                                val command = args.optString("command").trim()
+                                if (command.isBlank()) {
+                                    input.put(org.json.JSONObject()
+                                        .put("type", "function_call_output")
+                                        .put("call_id", callId)
+                                        .put("output", "ERROR: run_shell received an empty command"))
+                                } else {
+                                    setLastAssistant("Menyiapkan lingkungan Termux dan menjalankan:\n$command")
+                                    withContext(Dispatchers.IO) { termuxEnvironment.installIfNeeded() }
+                                    update { it.copy(termuxReady = true, termuxStatus = "Termux siap · PREFIX=${termuxEnvironment.getPrefix().absolutePath}") }
+                                    val result = executeTerminalCommand(command)
+                                    val resultText = "EXIT CODE: ${result.second}\nOUTPUT:\n${result.first.ifBlank { "(tidak ada output)" }}"
+                                    input.put(org.json.JSONObject()
+                                        .put("type", "function_call_output")
+                                        .put("call_id", callId)
+                                        .put("output", resultText))
+                                    toolResults.append("$command\n$resultText\n\n")
+                                }
+                            }
+                            "message" -> {
+                                val content = item.optJSONArray("content") ?: org.json.JSONArray()
+                                for (j in 0 until content.length()) {
+                                    val part = content.optJSONObject(j) ?: continue
+                                    if (part.optString("type") == "output_text") {
+                                        assistantText.append(part.optString("text"))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (toolCalls == 0) {
+                        val finalText = response.optString("output_text").ifBlank { assistantText.toString() }
+                        setLastAssistant(finalText.ifBlank { "Respons model kosong." })
+                        finished = true
+                    } else {
+                        // The tool outputs have been appended; ask the model to continue.
+                        update { it.copy(status = "Perintah selesai; ChatGPT menganalisis hasil...") }
+                    }
+                }
+                if (!finished) setLastAssistant("Batas 5 putaran tool tercapai. Silakan lanjutkan dengan instruksi berikutnya.")
+                update { it.copy(busy = false, status = if (finished) "Selesai" else "Perlu dilanjutkan") }
+            } catch (e: Exception) {
+                update { it.copy(busy = false, status = "Permintaan gagal") }
+                appendToLastAssistant("\n\n[Error] ${e.message ?: "Kesalahan tidak diketahui"}")
+            }
+        }
+    }
+
+    fun signOutLocal() {
+        tokenStore.clearSiwcSession()
+        update {
+            it.copy(
+                connected = false,
+                accountLabel = "",
+                models = emptyList(),
+                selectedModel = "",
+                status = "Token lokal dihapus. Sesi remote belum tentu dicabut."
+            )
+        }
+        appendAssistant("Kredensial SIWC lokal telah dihapus. Untuk pencabutan sesi di sisi OpenAI, diperlukan alur revocation endpoint yang belum termasuk tahap ini.")
+    }
+
+    private fun appendUser(text: String) {
+        update { it.copy(messages = it.messages + TranscriptItem(role = TranscriptRole.USER, text = text)) }
+    }
+
+    private fun appendAssistant(text: String) {
+        update { it.copy(messages = it.messages + TranscriptItem(role = TranscriptRole.ASSISTANT, text = text)) }
+    }
+
+    private suspend fun executeTerminalCommand(command: String): Pair<String, Int> =
+        suspendCancellableCoroutine { continuation ->
+            terminalController.executeCommand(command, object : TermuxTerminalController.CommandCallback {
+                override fun onComplete(output: String, exitCode: Int) {
+                    if (continuation.isActive) continuation.resume(output to exitCode)
+                }
+                override fun onError(message: String) {
+                    if (continuation.isActive) continuation.resumeWithException(IllegalStateException(message))
+                }
+            })
+        }
+
+    private fun setLastAssistant(text: String) {
+        update { current ->
+            val index = current.messages.indexOfLast { it.role == TranscriptRole.ASSISTANT }
+            if (index < 0) current
+            else {
+                val copy = current.messages.toMutableList()
+                copy[index] = copy[index].copy(text = text)
+                current.copy(messages = copy)
+            }
+        }
+    }
+
+    private fun appendToLastAssistant(delta: String) {
+        update { current ->
+            val index = current.messages.indexOfLast { it.role == TranscriptRole.ASSISTANT }
+            if (index < 0) current
+            else {
+                val copy = current.messages.toMutableList()
+                copy[index] = copy[index].copy(text = copy[index].text + delta)
+                current.copy(messages = copy)
+            }
+        }
+    }
+
+    private inline fun update(transform: (ShellGptState) -> ShellGptState) {
+        _state.value = transform(_state.value)
+    }
+
+    override fun onCleared() {
+        terminalController.close()
+        super.onCleared()
+    }
+
+}
+}PREFIX; they
                     do not install packages into Android's system partition. Python 3.14 is bundled.
                     pip is supplied separately by python-pip; install it with "pkg install -y python-pip"
                     only when the user asks for pip or a Python package that needs it. Do not run
