@@ -49,8 +49,8 @@ STALE_PATHS = (
 )
 
 
-def rewrite_text(data: bytes) -> tuple[bytes, int]:
-    """Patch only UTF-8 text payloads; binary package files remain untouched."""
+def rewrite_text(data: bytes, member_name: str = "") -> tuple[bytes, int]:
+    """Patch UTF-8 text payloads and adapt known Android integration scripts."""
     if b"\0" in data:
         return data, 0
     try:
@@ -64,6 +64,101 @@ def rewrite_text(data: bytes) -> tuple[bytes, int]:
         if count:
             data = data.replace(old, new)
             total += count
+
+    special_replacements = {}
+    if member_name == "bin/termux-wake-lock":
+        special_replacements = {
+            b'''am startservice \\
+\t--user "$TERMUX__USER_ID" \\
+\t-a "com.termux.service_wake_lock" \\
+\t"com.termux/com.termux.app.TermuxService" \\
+\t> /dev/null''':
+            b'''am startservice \\
+\t--user "$TERMUX__USER_ID" \\
+\t-a "com.suirei.shellgpt.action.WAKE_LOCK" \\
+\t"com.suirei.shellgpt/com.suirei.shellgpt.terminal.ShellGptWakeLockService" \\
+\t> /dev/null'''
+        }
+    elif member_name == "bin/termux-wake-unlock":
+        special_replacements = {
+            b'''am startservice \\
+\t--user "$TERMUX__USER_ID" \\
+\t-a "com.termux.service_wake_unlock" \\
+\t"com.termux/com.termux.app.TermuxService" \\
+\t> /dev/null''':
+            b'''am startservice \\
+\t--user "$TERMUX__USER_ID" \\
+\t-a "com.suirei.shellgpt.action.WAKE_UNLOCK" \\
+\t"com.suirei.shellgpt/com.suirei.shellgpt.terminal.ShellGptWakeLockService" \\
+\t> /dev/null'''
+        }
+    elif member_name == "bin/termux-open":
+        special_replacements = {
+            b'''am broadcast --user "$TERMUX__USER_ID" \\
+    -a "$ACTION" \\
+    -n "com.termux/com.termux.app.TermuxOpenReceiver" \\
+    $EXTRAS \\
+    -d "$FILE" \\
+    > /dev/null''':
+            b'''case "$ACTION" in
+    android.intent.action.VIEW) ;;
+    *)
+        echo "ShellGPT termux-open supports URL viewing only; file sharing is not available yet." >&2
+        exit 1
+        ;;
+esac
+
+case "$FILE" in
+    http://*|https://*) ;;
+    *)
+        echo "ShellGPT cannot share app-private/local files with external apps yet." >&2
+        exit 1
+        ;;
+esac
+
+am start --user "$TERMUX__USER_ID" \\
+    -a "$ACTION" \\
+    $EXTRAS \\
+    -d "$FILE" \\
+    > /dev/null'''
+        }
+    elif member_name == "bin/termux-setup-storage":
+        special_replacements = {
+            b'''am broadcast --user "$TERMUX__USER_ID" \\
+    -a "com.termux.app.reload_style" \\
+    --es "com.termux.app.reload_style" "storage" \\
+     "com.termux" > /dev/null''':
+            b'''echo "ShellGPT storage setup is not implemented yet. Android shared-storage access requires an app-mediated Storage Access Framework permission flow." >&2
+exit 1'''
+        }
+    elif member_name == "bin/termux-reload-settings":
+        special_replacements = {
+            b'''am broadcast --user "$TERMUX__USER_ID" -a "com.termux.app.reload_style" "com.termux" > /dev/null''':
+            b'''echo "ShellGPT does not currently implement the Termux theme/settings reload broadcast." >&2
+exit 1'''
+        }
+    elif member_name == "bin/termux-reset":
+        special_replacements = {
+            b'''#!/data/data/com.suirei.shellgpt/files/usr/bin/bash
+
+unset LD_PRELOAD LD_LIBRARY_PATH''':
+            b'''#!/data/data/com.suirei.shellgpt/files/usr/bin/bash
+
+echo "termux-reset is disabled in ShellGPT. Clear ShellGPT app data to remove the private environment." >&2
+exit 1
+
+unset LD_PRELOAD LD_LIBRARY_PATH'''
+        }
+
+    for old, new in special_replacements.items():
+        count = data.count(old)
+        if count != 1:
+            raise RuntimeError(
+                f"Expected exactly one known integration block in {member_name}; found {count}"
+            )
+        data = data.replace(old, new, 1)
+        total += 1
+
     return data, total
 
 
@@ -88,7 +183,7 @@ def patch_archive(archive: Path) -> tuple[int, int]:
                 for info in source.infolist():
                     payload = source.read(info.filename)
                     if not info.is_dir():
-                        payload, count = rewrite_text(payload)
+                        payload, count = rewrite_text(payload, info.filename)
                         if count:
                             changed_files += 1
                             replacements += count
