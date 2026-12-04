@@ -66,21 +66,22 @@ class LibtirpcPatchTests(unittest.TestCase):
             patched_twice = source.read_text()
 
             self.assertEqual(patched_once, patched_twice)
-            self.assertEqual(patched_twice.count(PATCHER.ANDROID_BEGIN), 1)
-            self.assertEqual(patched_twice.count(PATCHER.ANDROID_END), 1)
+            for marker in (PATCHER.ANDROID_BEGIN, PATCHER.ANDROID_ELSE, PATCHER.ANDROID_END):
+                self.assertEqual(patched_twice.count(marker), 1)
 
-            branch = patched_twice.split(PATCHER.ANDROID_BEGIN, 1)[1].split(
-                PATCHER.ANDROID_END, 1
-            )[0]
-            android, upstream = branch.split("#else /* !__ANDROID__ */", 1)
+            begin = patched_twice.index(PATCHER.ANDROID_BEGIN) + len(PATCHER.ANDROID_BEGIN)
+            else_at = patched_twice.index(PATCHER.ANDROID_ELSE, begin)
+            end = patched_twice.index(PATCHER.ANDROID_END, else_at)
+            android = patched_twice[begin:else_at]
+            upstream = patched_twice[else_at + len(PATCHER.ANDROID_ELSE):end]
+
             self.assertIn("return (0);", android)
             for symbol in ("setgrent", "getgrent", "endgrent"):
                 self.assertNotIn(symbol, android)
                 self.assertIn(symbol, upstream)
                 self.assertEqual(patched_twice.count(symbol), 1)
 
-            self.assertIn("#else /* !__ANDROID__ */", patched_twice)
-            self.assertIn("return (ngroups);", patched_twice)
+            self.assertIn("return (ngroups);", upstream)
 
 
 if __name__ == "__main__":
