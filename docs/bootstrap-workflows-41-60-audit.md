@@ -9,7 +9,7 @@
 
 ## Status penting
 
-**Seluruh run #41–#60 berstatus `failure` pada data GitHub Actions yang diperiksa.** Ini bertentangan dengan laporan percakapan sebelumnya bahwa #55 dan #56 berhasil. Log Actions untuk keduanya menunjukkan kegagalan kompilasi `procps` karena `mblen()` tidak dideklarasikan. Untuk status build, utamakan hasil Actions/log aktual.
+**Seluruh run #41–#60 berstatus `failure` pada data GitHub Actions yang diperiksa.** Ini bertentangan dengan laporan percakapan sebelumnya bahwa #55 dan #56 berhasil. Log Actions untuk keduanya menunjukkan kegagalan kompilasi Bash: API group database (`setgrent`, `getgrent`, `endgrent`) dan `mblen` tidak dideklarasikan. Audit rinci dan koreksi nomor #51–#60 ada di [`docs/bootstrap-workflow-51-60.md`](bootstrap-workflow-51-60.md). Untuk status build, utamakan hasil Actions/log aktual.
 
 #54 berbeda: kegagalan yang terlihat adalah timeout unduhan berulang, bukan bukti patch source salah.
 
@@ -28,14 +28,14 @@
 | #49 | Wiring patch `dpkg`, pin source Termux | `packages/dpkg/build.sh:91`: `syntax error: unexpected end of file from '{' command on line 74` | Kegagalan shell sebelum kompilasi. Perbaiki blok `{ ...; }`, `}`, quoting, dan line continuation. Jalankan `bash -n` pada script hasil modifikasi. |
 | #50 | Perbaikan newline hook `dpkg` | Build melewati sintaks, lalu `findutils/src/find/parser.c:2399`: `endpwent` tidak dideklarasikan | Blocker baru pada API passwd di `findutils`. Patch harus spesifik pada package tersebut, bukan fallback global. |
 | #51 | Penjelasan scope fallback Android `dpkg` | Tetap gagal di `findutils`: `endpwent` tidak dideklarasikan | Perubahan scope dpkg tidak menyelesaikan findutils. Pertahankan patch per-package. |
-| #52 | Menonaktifkan deteksi `endpwent` di `findutils` | Log tidak menunjukkan `endpwent` sebagai error akhir; build lanjut tetapi gagal di tahap sesudahnya | Perubahan kemungkinan melewati blocker findutils, tetapi run tetap gagal. Jangan anggap bootstrap berhasil. |
+| #52 | Menonaktifkan deteksi `endpwent` di `findutils` | `packages/findutils/build.sh:27`: shell syntax error near unexpected token `\\n` after `{` | Hook gagal pada sintaks shell. Validasi script hasil generasi dengan `bash -n`; timeout unduhan adalah masalah terpisah. |
 | #53 | Perbaikan newline hook `findutils` | `procps/src/pmap.c:701`: `mblen` tidak dideklarasikan | Newline hook bukan solusi blocker. Perlu patch `mblen` yang sempit di `procps`, setelah memeriksa header/konfigurasi target. |
 | #54 | Narrow `procps mblen` declaration patch | Timeout `curl` berulang sekitar 30 detik; build berhenti | Kegagalan unduhan/infrastruktur. Tidak cukup bukti untuk menilai patch source. Ulangi saat jaringan stabil tanpa mengubah source hanya berdasarkan run ini. |
 | #55 | Wiring patch `procps mblen` ke hook | `procps/src/locale.c` memanggil `mblen` tanpa deklarasi (baris 100, 126, 236, 260, 412) | Patch belum mencakup seluruh titik atau tidak terpasang pada source yang dikompilasi. Verifikasi hook package, translation unit, dan semua pemanggilan. |
-| #56 | Perbaikan newline hook `procps` | Error `mblen` yang sama di `procps/src/locale.c` | Perbaikan newline tidak memperbaiki deklarasi API. Jangan mengulang variasi newline; periksa file hasil patch dan compile command. |
-| #57 | Patch Bash Android Bionic | Build masih gagal di `procps/src/locale.c` pada `mblen` | Perubahan Bash tidak relevan terhadap blocker procps. Jangan pindah package sebelum patch procps terbukti efektif. |
-| #58 | Perbaikan newline helper Bash | Error `mblen` masih ada di procps; kompilasi Bash juga menunjukkan API group database `setgrent`, `getgrent`, `endgrent` tidak dideklarasikan | Pisahkan dua isu: procps mblen dan Bash group database. Patch Bash harus terukur; selesaikan blocker procps lebih dahulu. |
-| #59 | Wiring patch Bash Android compatibility | Run gagal; rangkaian log memperlihatkan isu API group database Bash dan kegagalan procps sebelumnya | Wiring belum menghasilkan build bersih. Verifikasi file patch aktual dan urutan hook, bukan sekadar keberadaan patch atau judul commit. |
+| #56 | Perbaikan newline hook `procps` | Error Bash yang sama: `setgrent/getgrent/endgrent` dan `mblen` undeclared | Newline hook bukan perbaikan API; verifikasi source hasil patch dan compile command. |
+| #57 | Patch Bash Android Bionic | Bash `bashline.c` group database APIs dan `locale.c` `mblen` undeclared | Patch belum menyingkirkan seluruh API yang tidak tersedia/tidak terdeklarasi. |
+| #58 | Perbaikan newline helper Bash | Bash `bashline.c` group database APIs dan `locale.c` `mblen` undeclared | Newline helper tidak menyelesaikan API compatibility; pisahkan kedua jalur perbaikan. |
+| #59 | Wiring patch Bash Android compatibility | `packages/bash/build.sh:72`: `export: '/home/builder/.termux-build/bash/src': not a valid identifier` | Kesalahan shell pada assignment/export. Periksa baris hasil generasi sekitar 65–75 dan jalankan `bash -n`; ini bukan error compiler. |
 | #60 | Koreksi newline hook Bash | `apt`, `bash`, `libbz2` selesai, tetapi `command-not-found` gagal: `__TERMUX_PREFIX__ not defined` (baris 25 dan 177) | Ada progres; blocker terbaru bergeser ke `command-not-found`. Telusuri konfigurasi/build flags Termux yang mendefinisikan macro prefix untuk prefix kustom. Jangan ubah package yang sudah lolos tanpa bukti regresi. |
 
 ## Pola berulang dan aturan pencegahan
