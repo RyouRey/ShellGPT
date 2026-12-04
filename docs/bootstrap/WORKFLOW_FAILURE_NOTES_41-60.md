@@ -22,8 +22,8 @@ Tujuan: konteks ringkas untuk percakapan debugging berikutnya. Catatan ini hanya
 | #52 | Gagal | Telah dilaporkan gagal; akar masalah belum dapat dipastikan dari ringkasan yang tersedia. |
 | #53 | Gagal | Telah dilaporkan gagal; akar masalah belum dapat dipastikan dari ringkasan yang tersedia. |
 | #54 | Gagal (gangguan unduhan) | Unduhan `bzip2-1.0.8.tar.xz` dari Fossies mengalami timeout. Ini kegagalan jaringan/sumber unduhan, bukan bukti bahwa patch atau kode paket salah. Tindakan: jangan mengubah patch karena timeout; ulangi setelah konektivitas pulih atau gunakan sumber mirror tepercaya yang kompatibel dan verifikasi checksum. |
-| #55 | Berhasil | Build berhasil. Pertahankan perubahan yang lolos; jangan melakukan rollback tanpa bukti regresi. |
-| #56 | Berhasil | Build berhasil. Pertahankan perubahan yang lolos; jangan melakukan rollback tanpa bukti regresi. |
+| #55 | Gagal | Log Actions menunjukkan kompilasi Bash gagal: `setgrent`, `getgrent`, `endgrent`, dan `mblen` tidak dideklarasikan. |
+| #56 | Gagal | Log Actions menunjukkan error Bash yang sama: API group database tidak dideklarasikan dan `mblen` tidak dideklarasikan di `locale.c`. |
 | #57 | Gagal | Telah dilaporkan gagal; detail log belum tersedia dalam ringkasan. |
 | #58 | Gagal | Telah dilaporkan gagal; detail log belum tersedia dalam ringkasan. |
 | #59 | Gagal | Telah dilaporkan gagal; detail log belum tersedia dalam ringkasan. |
@@ -55,7 +55,7 @@ Arah investigasi jika error GMP yang sama terulang:
 2. **Jangan mengubah beberapa penyebab sekaligus.** Satu perubahan terarah per akar masalah memudahkan atribusi hasil build.
 3. **Jangan menyentuh build yang masih berjalan.** Tunggu status final, lalu ambil log job yang gagal.
 4. **Jangan menganggap seluruh workflow gagal pada tahap yang sama.** Ambil nama job, step gagal, pesan compiler, dan exit code sebelum menentukan paket penyebab.
-5. **Jaga hasil sukses.** #55 dan #56 adalah baseline sukses dalam rentang ini; perubahan setelahnya harus diuji agar tidak menghidupkan kembali kegagalan yang telah dilewati.
+5. **Jangan salah menganggap hasil sukses.** GitHub Actions menunjukkan #55 dan #56 gagal pada kompilasi Bash. Tidak ada baseline sukses di #51–#60; verifikasi status dari Actions sebelum menyatakan build lolos.
 6. **Jangan menyimpulkan #48–#51 atau akar masalah #41–#53/#57–#60 tanpa log.** Status ringkas saja tidak cukup untuk diagnosis teknis.
 
 ## Prosedur untuk percakapan debugging berikutnya
@@ -72,4 +72,4 @@ Saat diminta memperbaiki build terbaru:
 
 ## Batas bukti
 
-Catatan ini disusun dari ringkasan percakapan proyek yang tersedia dan satu arsip log bootstrap. Log lengkap untuk semua workflow #41–#60 belum tersedia di konteks yang diperiksa. Karena itu, tabel mempertahankan status yang memang pernah dilaporkan, tetapi tidak mengarang diagnosis untuk nomor yang lognya belum terverifikasi.
+Catatan ini diperbarui setelah memeriksa GitHub Actions secara langsung untuk #51–#60. Seluruh run #51–#60 berstatus `failure`. Untuk diagnosis per run #51–#60, gunakan `docs/bootstrap-workflow-51-60.md`; log lengkap #41–#50 tidak diaudit ulang dalam pembaruan ini.
