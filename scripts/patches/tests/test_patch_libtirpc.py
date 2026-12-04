@@ -69,12 +69,14 @@ class LibtirpcPatchTests(unittest.TestCase):
             self.assertEqual(patched_twice.count(PATCHER.ANDROID_BEGIN), 1)
             self.assertEqual(patched_twice.count(PATCHER.ANDROID_END), 1)
 
-            android = patched_twice.split(PATCHER.ANDROID_BEGIN, 1)[1].split(
+            branch = patched_twice.split(PATCHER.ANDROID_BEGIN, 1)[1].split(
                 PATCHER.ANDROID_END, 1
             )[0]
+            android, upstream = branch.split("#else /* !__ANDROID__ */", 1)
             self.assertIn("return (0);", android)
             for symbol in ("setgrent", "getgrent", "endgrent"):
                 self.assertNotIn(symbol, android)
+                self.assertIn(symbol, upstream)
                 self.assertEqual(patched_twice.count(symbol), 1)
 
             self.assertIn("#else /* !__ANDROID__ */", patched_twice)
