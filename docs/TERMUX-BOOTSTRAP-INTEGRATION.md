@@ -77,4 +77,12 @@ apt --version
 dpkg --print-architecture
 ```
 
-Expected architecture: `aarch64`. Then try `pkg update`. Do not run `pkg upgrade` automatically during bootstrap installation.
+Expected architecture: `aarch64`. Then try `pkg update`. To verify Python package installation and pip separately, run:
+
+```sh
+pkg install python-pip
+python --version
+pip --version
+```
+
+Do not run `pkg upgrade` automatically during bootstrap installation.
