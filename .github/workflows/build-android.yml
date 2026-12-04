@@ -47,7 +47,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          # Let sdkmanager determine the pipeline status; "yes" may receive SIGPIPE
+          # after all licenses have been accepted.
+          set +o pipefail
           yes | sdkmanager --licenses >/dev/null
+          set -o pipefail
           sdkmanager --install \
             "platform-tools" \
             "platforms;android-35" \
