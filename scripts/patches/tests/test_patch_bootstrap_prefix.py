@@ -82,6 +82,18 @@ class BootstrapPrefixMigrationTests(unittest.TestCase):
         self.assertIn(b"http://*|https://*", actual)
         self.assertNotIn(b"TermuxOpenReceiver", actual)
 
+    def test_reset_command_fails_safely_without_termux_service(self):
+        source = (
+            b"#!/data/data/com.termux/files/usr/bin/bash\\n"
+            b"unset LD_PRELOAD LD_LIBRARY_PATH\\n"
+            b'echo "You are going to reset your Termux installation."\\n'
+        )
+        actual, count = MODULE.rewrite_text(source, "bin/termux-reset")
+        self.assertEqual(count, 1)
+        self.assertIn(b"termux-reset is disabled in ShellGPT", actual)
+        self.assertNotIn(b"com.termux.app.TermuxService", actual)
+        self.assertNotIn(b"rm -rf", actual)
+
     def test_migration_is_idempotent(self):
         once, first_count = MODULE.rewrite_text(
             b'/data/data/com.termux/files/usr/bin/bash'
