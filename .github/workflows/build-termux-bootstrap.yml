@@ -520,7 +520,7 @@ jobs:
               raise SystemExit("Expected one libtirpc autoreconf pre-configure line; refusing to patch.")
           if libtirpc_call not in libtirpc_content:
               libtirpc_content = libtirpc_content.replace(
-                  autoreconf_marker, libtirpc_call + "\\n" + autoreconf_marker, 1
+                  autoreconf_marker, libtirpc_call + "\n" + autoreconf_marker, 1
               )
               libtirpc_path.write_text(libtirpc_content)
           if libtirpc_content.count(libtirpc_call) != 1:
