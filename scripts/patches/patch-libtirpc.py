@@ -8,17 +8,80 @@ import sys
 from pathlib import Path
 
 
-ANDROID_BRANCH = """#ifdef __ANDROID__
+ANDROID_BEGIN = """#ifdef __ANDROID__
 	/* Bionic does not expose group enumeration before API 26.
-	 * getgrouplist() on Android reports only the primary group, so this
-	 * function returns no supplementary groups while netname2user()
-	 * continues to provide the primary GID separately.
+	 * netname2user() sets the primary GID separately; return no
+	 * supplementary groups on this Android API 24 path.
 	 */
 	return (0);
-#else
+#else /* !__ANDROID__ */
 """
+ANDROID_END = "#endif /* !__ANDROID__ */"
 
-ANDROID_END = "#endif /* __ANDROID__ */"
+
+def _matching_delimiter(text: str, start: int, opening: str, closing: str) -> int:
+    """Return the matching delimiter, ignoring C comments and literals."""
+    depth = 0
+    i = start
+    state = "code"
+    while i < len(text):
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < len(text) else ""
+        if state == "line_comment":
+            if ch == "\n":
+                state = "code"
+        elif state == "block_comment":
+            if ch == "*" and nxt == "/":
+                state = "code"
+                i += 1
+        elif state in ("string", "char"):
+            if ch == "\\\\":
+                i += 1
+            elif (state == "string" and ch == '"') or (state == "char" and ch == "'"):
+                state = "code"
+        else:
+            if ch == "/" and nxt == "/":
+                state = "line_comment"
+                i += 1
+            elif ch == "/" and nxt == "*":
+                state = "block_comment"
+                i += 1
+            elif ch == '"':
+                state = "string"
+            elif ch == "'":
+                state = "char"
+            elif ch == opening:
+                depth += 1
+            elif ch == closing:
+                depth -= 1
+                if depth == 0:
+                    return i
+        i += 1
+    raise SystemExit(f"Unbalanced C delimiter {opening}{closing}; refusing to patch.")
+
+
+def _locate_getgroups(text: str) -> tuple[int, int]:
+    """Locate the actual _getgroups definition, supporting K&R and ANSI forms."""
+    declaration = re.compile(r"(?m)^\s*static\s+int\s+_getgroups\s*\(")
+    matches = list(declaration.finditer(text))
+    definitions: list[tuple[int, int]] = []
+
+    for match in matches:
+        paren_open = text.find("(", match.start(), match.end())
+        paren_close = _matching_delimiter(text, paren_open, "(", ")")
+        # A prototype ends at ';'. A definition has '{' first, either
+        # immediately (ANSI) or after old-style parameter declarations (K&R).
+        brace = text.find("{", paren_close + 1)
+        semicolon = text.find(";", paren_close + 1)
+        if brace < 0 or (semicolon >= 0 and semicolon < brace):
+            continue
+        definitions.append((brace, _matching_delimiter(text, brace, "{", "}")))
+
+    if len(definitions) != 1:
+        raise SystemExit(
+            f"Expected exactly one _getgroups() definition, found {len(definitions)}; refusing to patch."
+        )
+    return definitions[0]
 
 
 def patch_libtirpc(source_dir: Path) -> None:
@@ -27,59 +90,40 @@ def patch_libtirpc(source_dir: Path) -> None:
         raise SystemExit(f"libtirpc netnamer.c not found: {path}")
 
     content = path.read_text()
-    if ANDROID_BRANCH in content and ANDROID_END in content:
+    if content.count(ANDROID_BEGIN) == 1 and content.count(ANDROID_END) == 1:
         print("Already applied: libtirpc Android API 24 group-enumeration fallback")
         return
+    if ANDROID_BEGIN in content or ANDROID_END in content:
+        raise SystemExit("Partial/duplicate libtirpc patch markers found; refusing to patch.")
 
-    # Match the K&R-style _getgroups definition in the pinned libtirpc 1.3.8
-    # source. Keep the upstream implementation unchanged for non-Android.
-    match = re.search(
-        r"(?ms)^static int\s+_getgroups\s*\(uname,\s*groups\)\s*.*?\n\{",
-        content,
-    )
-    if match is None:
-        raise SystemExit(
-            f"Could not locate the expected libtirpc _getgroups() definition: {path}"
-        )
-
-    body_start = match.end()
-    return_marker = "return (ngroups);"
-    return_at = content.find(return_marker, body_start)
-    if return_at < 0:
-        raise SystemExit(
-            f"Could not locate _getgroups() return marker after its definition: {path}"
-        )
-
-    # Ensure the return marker belongs to this function and that the original
-    # implementation still contains all three unavailable Bionic calls.
-    next_function = content.find("\n}\n", body_start)
-    if next_function < 0 or return_at > next_function:
-        raise SystemExit("Unexpected _getgroups() function structure; refusing to patch.")
-    function_body = content[body_start:next_function]
-    for symbol in ("setgrent();", "getgrent()", "endgrent();"):
-        if function_body.count(symbol) != 1:
+    body_open, body_close = _locate_getgroups(content)
+    original_body = content[body_open + 1:body_close]
+    for symbol in ("setgrent", "getgrent", "endgrent"):
+        if original_body.count(symbol) != 1:
             raise SystemExit(
-                f"Expected exactly one {symbol!r} in libtirpc _getgroups(); refusing to patch."
+                f"Expected exactly one {symbol} reference in _getgroups(); refusing to patch."
             )
 
     patched = (
-        content[:body_start]
+        content[:body_open + 1]
         + "\n"
-        + ANDROID_BRANCH
-        + content[body_start:return_at + len(return_marker)]
-        + "\n"
+        + ANDROID_BEGIN
+        + original_body
         + ANDROID_END
-        + content[return_at + len(return_marker):]
+        + "\n"
+        + content[body_close:]
     )
 
-    # Assert that the Android branch is an early return and all unsupported
-    # enumeration calls remain confined to the non-Android branch.
-    android_start = patched.index(ANDROID_BRANCH)
-    android_end = patched.index(ANDROID_END, android_start)
-    android_region = patched[android_start:android_end]
+    # Verify branch placement, uniqueness, and preservation of upstream code.
+    begin = patched.index(ANDROID_BEGIN)
+    end = patched.index(ANDROID_END, begin)
+    android_region = patched[begin:end]
+    upstream_region = patched[end + len(ANDROID_END):]
     if any(symbol in android_region for symbol in ("setgrent", "getgrent", "endgrent")):
         raise SystemExit("Unsupported group-enumeration call leaked into Android branch.")
-    if patched.count(ANDROID_BRANCH) != 1 or patched.count(ANDROID_END) != 1:
+    if any(symbol not in upstream_region for symbol in ("setgrent", "getgrent", "endgrent")):
+        raise SystemExit("Original non-Android group enumeration was not preserved.")
+    if patched.count(ANDROID_BEGIN) != 1 or patched.count(ANDROID_END) != 1:
         raise SystemExit("libtirpc Android patch markers are not unique.")
 
     original_mode = stat.S_IMODE(path.stat().st_mode)
@@ -90,7 +134,8 @@ def patch_libtirpc(source_dir: Path) -> None:
         path.chmod(original_mode)
 
     verified = path.read_text()
-    if ANDROID_BRANCH not in verified or ANDROID_END not in verified:
+    _locate_getgroups(verified)
+    if ANDROID_BEGIN not in verified or ANDROID_END not in verified:
         raise SystemExit("libtirpc Android patch verification failed.")
     print(f"Applied libtirpc Android API 24 group-enumeration fallback: {path}")
 
