@@ -1,1 +1,6 @@
-Place the custom bootstrap-aarch64.zip here. Build it using .github/workflows/build-termux-bootstrap.yml. Do not use the stock com.termux bootstrap; ShellGPT needs a bootstrap built for com.suirei.shellgpt.
+Required bootstrap assets:
+
+- bootstrap-aarch64.zip
+- bootstrap-aarch64.sha256
+
+Generate both from the GitHub Actions workflow named "Build ShellGPT Termux bootstrap". Extract the shellgpt-termux-bootstrap-aarch64 artifact and copy both files into this directory. The app verifies the SHA-256 checksum before installation. Do not use a stock com.termux bootstrap.
