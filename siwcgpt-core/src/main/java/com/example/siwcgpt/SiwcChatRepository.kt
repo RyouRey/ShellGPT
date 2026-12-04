@@ -139,7 +139,7 @@ class SiwcChatRepository(private val secure: SiwcTokenStore, private val refresh
         val tool = JSONObject()
             .put("type", "function")
             .put("name", "run_shell")
-            .put("description", "Execute a non-interactive command in ShellGPT's one persistent Android system shell session.")
+            .put("description", "Execute a non-interactive command in ShellGPT's one persistent app-private Termux-compatible shell session.")
             .put("parameters", parameters)
             .put("strict", true)
         val payload = JSONObject()

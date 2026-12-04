@@ -23,6 +23,8 @@ public final class TermuxTerminalController {
     private final TermuxEnvironmentManager termuxEnvironment;
     private TerminalSession terminalSession;
     private TerminalView attachedView;
+    private boolean commandRunning;
+    private Runnable activeCommandPoll;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     public interface CommandCallback { void onComplete(String output, int exitCode); void onError(String message); }
@@ -30,7 +32,10 @@ public final class TermuxTerminalController {
     private final TerminalSessionClient sessionClient = new TerminalSessionClient() {
         @Override public void onTextChanged(TerminalSession session) { refresh(); }
         @Override public void onTitleChanged(TerminalSession session) { refresh(); }
-        @Override public void onSessionFinished(TerminalSession session) { refresh(); }
+        @Override public void onSessionFinished(TerminalSession session) {
+            synchronized (TermuxTerminalController.this) { commandRunning = false; }
+            refresh();
+        }
         @Override public void onCopyTextToClipboard(TerminalSession session, String text) {
             ClipboardManager clipboard = (ClipboardManager) appContext.getSystemService(Context.CLIPBOARD_SERVICE);
             if (clipboard != null) clipboard.setPrimaryClip(ClipData.newPlainText("ShellGPT terminal", text));
@@ -116,26 +121,51 @@ public final class TermuxTerminalController {
             callback.onError("Perintah kosong");
             return;
         }
-        if (terminalSession == null) {
-            if (!termuxEnvironment.isInstalled()) {
-                callback.onError("Lingkungan Termux belum terpasang. Selesaikan instalasi bootstrap terlebih dahulu.");
+
+        synchronized (this) {
+            if (commandRunning) {
+                callback.onError("Perintah sebelumnya masih berjalan di PTY yang sama. Tunggu sampai selesai agar output tidak tercampur.");
                 return;
             }
-            // Start the one Termux PTY on first AI command, even if Terminal tab was never opened.
-            terminalSession = createSession();
-            terminalSession.updateSize(80, 24, 8, 16);
-            if (attachedView != null) attachedView.attachSession(terminalSession);
+            if (terminalSession == null) {
+                if (!termuxEnvironment.isInstalled()) {
+                    callback.onError("Lingkungan Termux belum terpasang. Selesaikan instalasi bootstrap terlebih dahulu.");
+                    return;
+                }
+                terminalSession = createSession();
+                terminalSession.updateSize(80, 24, 8, 16);
+                if (attachedView != null) attachedView.attachSession(terminalSession);
+            }
+            if (!terminalSession.isRunning()) {
+                callback.onError("Sesi terminal sudah berhenti");
+                return;
+            }
+            commandRunning = true;
         }
-        if (!terminalSession.isRunning()) {
-            callback.onError("Sesi terminal sudah berhenti");
-            return;
-        }
+
         final String marker = "__SHELLGPT_DONE_" + UUID.randomUUID().toString().replace("-", "") + "__";
         final String before = currentTranscript();
-        final String script = "{\n" + command + "\n}; __sg_status=$?; printf '\n" + marker + ":%s\n' \"$__sg_status\"\n";
-        terminalSession.write(script.getBytes(StandardCharsets.UTF_8), 0, script.getBytes(StandardCharsets.UTF_8).length);
+        final String script = "{\n" + command + "\n}; __sg_status=$?; printf '\\n" + marker + ":%s\\n' \"$__sg_status\"\n";
+        final byte[] scriptBytes = script.getBytes(StandardCharsets.UTF_8);
+        try {
+            terminalSession.write(scriptBytes, 0, scriptBytes.length);
+        } catch (Exception e) {
+            synchronized (this) { commandRunning = false; }
+            callback.onError("Gagal mengirim perintah ke PTY: " + e.getMessage());
+            return;
+        }
+
         final long deadline = android.os.SystemClock.uptimeMillis() + 120000L;
-        Runnable poll = new Runnable() {
+        final Runnable poll = new Runnable() {
+            private boolean callbackDelivered;
+
+            private void releaseQueue() {
+                synchronized (TermuxTerminalController.this) {
+                    commandRunning = false;
+                    if (activeCommandPoll == this) activeCommandPoll = null;
+                }
+            }
+
             @Override public void run() {
                 String transcript = currentTranscript();
                 int at = transcript.lastIndexOf(marker + ":");
@@ -143,16 +173,27 @@ public final class TermuxTerminalController {
                     String statusText = transcript.substring(at + marker.length() + 1).split("\\n", 2)[0].trim();
                     int status;
                     try { status = Integer.parseInt(statusText); } catch (Exception e) { status = -1; }
-                    String output = transcript.startsWith(before) ? transcript.substring(before.length(), at) : transcript.substring(Math.max(0, at - 12000), at);
+                    String output = transcript.startsWith(before)
+                        ? transcript.substring(before.length(), at)
+                        : transcript.substring(Math.max(0, at - 12000), at);
                     output = output.replaceFirst("^\\s*\\n", "").trim();
-                    callback.onComplete(output, status);
-                } else if (android.os.SystemClock.uptimeMillis() >= deadline) {
-                    callback.onError("Timeout: perintah belum mengembalikan completion marker dalam 120 detik");
+                    releaseQueue();
+                    if (!callbackDelivered) callback.onComplete(output, status);
+                } else if (terminalSession == null || !terminalSession.isRunning()) {
+                    releaseQueue();
+                    if (!callbackDelivered) callback.onError("Sesi terminal berhenti sebelum completion marker diterima");
                 } else {
-                    mainHandler.postDelayed(this, 100);
+                    if (!callbackDelivered && android.os.SystemClock.uptimeMillis() >= deadline) {
+                        callbackDelivered = true;
+                        callback.onError("Timeout 120 detik: perintah masih berjalan. Perintah baru ditahan sampai proses lama selesai agar output PTY tidak tercampur.");
+                    }
+                    // Keep watching after reporting timeout. Release the PTY only when
+                    // the original command actually finishes or the session stops.
+                    mainHandler.postDelayed(this, callbackDelivered ? 1000 : 100);
                 }
             }
         };
+        synchronized (this) { activeCommandPoll = poll; }
         mainHandler.postDelayed(poll, 100);
     }
 
@@ -172,10 +213,17 @@ public final class TermuxTerminalController {
     public void detach(TerminalView view) { if (attachedView == view) attachedView = null; }
 
     public void close() {
-        attachedView = null;
-        if (terminalSession != null) {
-            terminalSession.finishIfRunning();
-            terminalSession = null;
+        synchronized (this) {
+            attachedView = null;
+            if (activeCommandPoll != null) {
+                mainHandler.removeCallbacks(activeCommandPoll);
+                activeCommandPoll = null;
+            }
+            commandRunning = false;
+            if (terminalSession != null) {
+                terminalSession.finishIfRunning();
+                terminalSession = null;
+            }
         }
     }
 
