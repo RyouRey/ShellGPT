@@ -1,53 +1,64 @@
-# ShellGPT Termux environment (ARM64)
+# ShellGPT private Termux environment (ARM64)
 
 ## Why the bootstrap must be custom-built
 
-Termux packages are not relocatable: package binaries and scripts are built against the Termux prefix. A stock bootstrap for `com.termux` must not be extracted into ShellGPT's private directory and expected to work. ShellGPT's bootstrap must be built with:
+Termux package binaries and scripts are built against a package-specific prefix. A stock `com.termux` bootstrap must not be extracted into ShellGPT's private directory and expected to work.
 
-`TERMUX_APP_PACKAGE=com.suirei.shellgpt`
+The pinned Termux packages revision used by this repository defines `TERMUX_APP__PACKAGE_NAME` in `scripts/properties.sh`. The workflow changes that build property from `com.termux` to `com.suirei.shellgpt` before generating the bootstrap. In that upstream revision, `TERMUX_APP_PACKAGE` is a deprecated alias for `TERMUX_APP__PACKAGE_NAME`; it is not the property the workflow edits.
 
-The included GitHub Actions workflow checks out the official `termux/termux-packages` build system and runs its `scripts/build-bootstraps.sh` for `aarch64`. This produces a bootstrap whose prefix is `/data/data/com.suirei.shellgpt/files/usr`.
+At runtime, ShellGPT also exports `TERMUX_APP_PACKAGE=com.suirei.shellgpt` to the shell process. This runtime environment variable and the upstream build property serve different stages and should not be treated as interchangeable configuration steps.
 
 ## Build the bootstrap
 
-1. Push/import this project into a GitHub repository.
-2. Open Actions → **Build ShellGPT Termux bootstrap** → Run workflow.
-3. Download artifact `shellgpt-termux-bootstrap-aarch64`.
-4. Put `bootstrap-aarch64.zip` into `app/src/main/assets/` (create the directory if needed).
-5. Rebuild ShellGPT.
+1. Open GitHub Actions in this repository.
+2. Run **Build ShellGPT Termux bootstrap**.
+3. Download the artifact named `shellgpt-termux-bootstrap-aarch64`.
+4. Extract the artifact. It contains:
+   - `bootstrap-aarch64.zip`
+   - `bootstrap-aarch64.sha256`
+5. Copy both files into `app/src/main/assets/`.
+6. Rebuild ShellGPT.
 
-The archive is intentionally not replaced with a generic upstream `com.termux` bootstrap. Do not download a random bootstrap zip and rename it; that does not change the prefix embedded in its binaries.
+Do not download a random bootstrap archive, rename it, or pair an archive with a checksum from a different workflow run. The app verifies SHA-256 before extraction.
 
 ## Installation behavior
 
-On first app launch / first shell tool use, `TermuxEnvironmentManager` extracts the archive into a staging directory under `Context.getFilesDir()`, restores the upstream `SYMLINKS.txt` entries, applies executable permissions using the same path rules as the upstream Termux installer, and atomically renames the staging prefix to `files/usr`.
+On first app launch / first shell tool use, `TermuxEnvironmentManager`:
 
-Expected paths:
+1. Confirms the device's primary ABI is `arm64-v8a`.
+2. Verifies `bootstrap-aarch64.zip` against `bootstrap-aarch64.sha256`.
+3. Extracts regular files into a staging directory under `Context.getFilesDir()`.
+4. Validates archive paths and recreates the upstream `SYMLINKS.txt` entries.
+5. Promotes the completed staging directory to `files/usr`, preserving the previous prefix for rollback until validation succeeds.
+6. Checks the required Bash, apt, dpkg, pkg, apt sources, and Termux exec library paths.
+
+Expected runtime paths:
 
 - `HOME=$APP_FILES/home`
 - `PREFIX=$APP_FILES/usr`
 - `TMPDIR=$PREFIX/tmp`
 - `PATH=$PREFIX/bin:/system/bin:/system/xbin:/vendor/bin:/vendor/xbin:/product/bin`
 
-The shell runs `$PREFIX/bin/bash --login -i` in the same Termux `TerminalSession` PTY. `apt`, `dpkg`, and `pkg` are supplied by the actual bootstrap. The Termux environment is private to ShellGPT and does not require the Termux APK.
+The single persistent terminal session starts `$PREFIX/bin/bash --login -i`. The bootstrap supplies `apt`, `dpkg`, and `pkg`. The environment is private to ShellGPT and does not require the Termux APK.
 
-## Important limitations and safety
+## Package manager scope and limitations
 
-- This first integration targets `arm64-v8a` only.
-- `pkg`/`apt` install packages inside ShellGPT's private prefix, not into Android's system partition.
-- Android app sandbox and SELinux still apply. Root is not implied; `su` is a separate explicit elevation.
-- `LD_PRELOAD` loads Termux's `libtermux-exec.so`; system commands may need explicit `/system/bin/...` paths if a Termux wrapper shadows them.
-- The bootstrap is large (tens of MB). Ensure sufficient internal storage and a stable connection for the GitHub Actions build/download.
-- Preserve Termux upstream license notices. The bootstrap includes packages with their own licenses; see the Termux packages repository and package metadata.
+- This integration targets `arm64-v8a` only.
+- `pkg`, `apt`, and `dpkg` install and manage packages inside ShellGPT's private prefix, not Android's system partition.
+- Python and `pip` are available only after the relevant Python package is present and installed in this prefix; the presence of the package manager alone does not mean every package is preinstalled.
+- Android app sandbox and SELinux restrictions still apply. Root is not implied.
+- The bootstrap is large. Keep sufficient internal storage available.
+- Preserve upstream and package-specific license notices.
 
-## Test after installing
+## Verification after installing
 
-Run these through ChatGPT:
+Run these checks through ChatGPT's shell tool:
 
 ```sh
-echo "$PREFIX"
+printf 'PREFIX=%s\n' "$PREFIX"
 command -v bash
 command -v apt
+command -v dpkg
 command -v pkg
 apt --version
 dpkg --print-architecture
