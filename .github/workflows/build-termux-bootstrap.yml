@@ -528,7 +528,8 @@ jobs:
           PY
 
           # Validate modified shell hooks before starting the package build.
-          bash -n packages/bash/build.sh packages/command-not-found/build.sh
+          bash -n packages/bash/build.sh
+          bash -n packages/command-not-found/build.sh
           grep -Fq '__TERMUX_PREFIX__' packages/command-not-found/build.sh
 
           echo "Android Bionic compatibility helper installed and wired."
