@@ -51,7 +51,7 @@ public final class TermuxEnvironmentManager {
         return new File(prefix, "bin/bash").canExecute()
             && new File(prefix, "bin/apt").canExecute()
             && new File(prefix, "bin/dpkg").canExecute()
-            && new File(prefix, "bin/pkg").isFile()
+            && new File(prefix, "bin/pkg").canExecute()
             && new File(prefix, "etc/apt/sources.list").isFile()
             && new File(prefix, "lib/libtermux-exec.so").exists();
     }
