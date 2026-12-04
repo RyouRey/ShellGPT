@@ -56,10 +56,10 @@ class BootstrapPrefixMigrationTests(unittest.TestCase):
     def test_wake_lock_scripts_target_shellgpt_service(self):
         source = (
             b'am startservice \\\n'
-            b'\\t--user "$TERMUX__USER_ID" \\\n'
-            b'\\t-a "com.termux.service_wake_lock" \\\n'
-            b'\\t"com.termux/com.termux.app.TermuxService" \\\n'
-            b'\\t> /dev/null'
+            b'\t--user "$TERMUX__USER_ID" \\\n'
+            b'\t-a "com.termux.service_wake_lock" \\\n'
+            b'\t"com.termux/com.termux.app.TermuxService" \\\n'
+            b'\t> /dev/null'
         )
         actual, count = MODULE.rewrite_text(source, "bin/termux-wake-lock")
         self.assertEqual(count, 1)
@@ -70,11 +70,11 @@ class BootstrapPrefixMigrationTests(unittest.TestCase):
     def test_open_uses_android_view_for_urls_without_termux_receiver(self):
         source = (
             b'am broadcast --user "$TERMUX__USER_ID" \\\n'
-            b'\\t-a "$ACTION" \\\n'
-            b'\\t-n "com.termux/com.termux.app.TermuxOpenReceiver" \\\n'
-            b'\\t$EXTRAS \\\n'
-            b'\\t-d "$FILE" \\\n'
-            b'\\t> /dev/null'
+            b'\t-a "$ACTION" \\\n'
+            b'\t-n "com.termux/com.termux.app.TermuxOpenReceiver" \\\n'
+            b'\t$EXTRAS \\\n'
+            b'\t-d "$FILE" \\\n'
+            b'\t> /dev/null'
         )
         actual, count = MODULE.rewrite_text(source, "bin/termux-open")
         self.assertEqual(count, 1)
