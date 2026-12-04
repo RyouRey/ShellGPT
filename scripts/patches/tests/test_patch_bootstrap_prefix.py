@@ -84,8 +84,8 @@ class BootstrapPrefixMigrationTests(unittest.TestCase):
 
     def test_storage_setup_fails_fast_without_termux_receiver(self):
         source = (
-            b"#!/data/data/com.termux/files/usr/bin/bash\\n"
-            b"am broadcast --user 0 -a com.termux.app.reload_style\\n"
+            b"#!/data/data/com.termux/files/usr/bin/bash\n"
+            b"am broadcast --user 0 -a com.termux.app.reload_style\n"
         )
         actual, count = MODULE.rewrite_text(source, "bin/termux-setup-storage")
         self.assertEqual(count, 2)
@@ -94,8 +94,8 @@ class BootstrapPrefixMigrationTests(unittest.TestCase):
 
     def test_change_repo_fails_fast_instead_of_waiting_for_dialog_input(self):
         source = (
-            b"#!/data/data/com.termux/files/usr/bin/bash\\n"
-            b"dialog --radiolist\\n"
+            b"#!/data/data/com.termux/files/usr/bin/bash\n"
+            b"dialog --radiolist\n"
         )
         actual, count = MODULE.rewrite_text(source, "bin/termux-change-repo")
         self.assertEqual(count, 2)
