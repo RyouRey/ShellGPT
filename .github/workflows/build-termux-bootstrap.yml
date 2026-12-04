@@ -508,6 +508,29 @@ jobs:
           PY
 
           grep -n -A4 'termux_step_pre_configure()' packages/perl/build.sh
+          # command-not-found consumes this macro as a C++ string literal.
+          # Derive it from the active Termux prefix; never hard-code the path.
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("packages/command-not-found/build.sh")
+          content = path.read_text()
+          marker = "\ttermux_setup_nodejs"
+          setting = "\texport CXXFLAGS=\"${CXXFLAGS:-} -D__TERMUX_PREFIX__=\\\\\\\"${TERMUX_PREFIX}\\\\\\\"\""
+          if content.count(marker) != 1:
+              raise SystemExit("Expected one command-not-found nodejs setup hook; refusing to patch.")
+          if setting not in content:
+              content = content.replace(marker, marker + "\n" + setting, 1)
+              path.write_text(content)
+          if content.count(setting) != 1:
+              raise SystemExit("command-not-found prefix definition is not unique.")
+          print("command-not-found prefix macro hook verified.")
+          PY
+
+          # Validate modified shell hooks before starting the package build.
+          bash -n packages/bash/build.sh packages/command-not-found/build.sh
+          grep -Fq '__TERMUX_PREFIX__' packages/command-not-found/build.sh
+
           echo "Android Bionic compatibility helper installed and wired."
 
       - name: Build ARM64 bootstrap
