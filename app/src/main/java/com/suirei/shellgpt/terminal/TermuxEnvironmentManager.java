@@ -191,7 +191,9 @@ public final class TermuxEnvironmentManager {
     }
 
     private void restoreSymlinks(List<String[]> symlinks) throws Exception {
-        Path finalPrefix = prefix.toPath().toAbsolutePath().normalize();
+        // Canonicalize the app-private path because Android may expose the same
+        // app data directory as either /data/data or /data/user/0.
+        Path finalPrefix = prefix.getCanonicalFile().toPath().toAbsolutePath().normalize();
         for (String[] link : symlinks) {
             String target = link[0].trim();
             String relativeLink = link[1].trim();
@@ -201,7 +203,7 @@ public final class TermuxEnvironmentManager {
 
             Path resolvedTarget;
             if (target.startsWith("/")) {
-                resolvedTarget = Paths.get(target).normalize();
+                resolvedTarget = new File(target).getCanonicalFile().toPath().toAbsolutePath().normalize();
             } else {
                 Path finalLinkPath = finalPrefix.resolve(staging.toPath().relativize(linkPath)).normalize();
                 Path parent = finalLinkPath.getParent();
