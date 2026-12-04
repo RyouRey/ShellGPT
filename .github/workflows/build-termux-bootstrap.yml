@@ -7,6 +7,7 @@ on:
     paths:
       - '.github/workflows/build-termux-bootstrap.yml'
       - 'scripts/ci/**'
+      - 'scripts/patches/**'
 
 permissions:
   contents: read
@@ -397,6 +398,9 @@ jobs:
 
           LIBTIRPC_HELPER="$GITHUB_WORKSPACE/shellgpt/scripts/patches/patch-libtirpc.py"
           python3 -m py_compile "$LIBTIRPC_HELPER"
+          python3 -m unittest discover \
+            -s "$GITHUB_WORKSPACE/shellgpt/scripts/patches/tests" \
+            -p "test_*.py" -v
           install -m 0755 "$LIBTIRPC_HELPER" scripts/ci/patch-libtirpc.py
 
           # Patch the upstream Perl pre-configure hook. At this point
