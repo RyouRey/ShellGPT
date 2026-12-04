@@ -123,20 +123,27 @@ am start --user "$TERMUX__USER_ID" \\
     > /dev/null'''
         }
     elif member_name == "bin/termux-setup-storage":
-        special_replacements = {
-            b'''am broadcast --user "$TERMUX__USER_ID" \\
-\t-a "com.termux.app.reload_style" \\
-\t--es "com.termux.app.reload_style" "storage" \\
-\t "com.termux" > /dev/null''':
-            b'''echo "ShellGPT storage setup is not implemented yet. Android shared-storage access requires an app-mediated Storage Access Framework permission flow." >&2
-exit 1'''
-        }
+        data = (
+            b"#!/data/data/com.suirei.shellgpt/files/usr/bin/bash\\n"
+            b'echo "ShellGPT storage setup is not implemented yet. Android shared-storage access requires an app-mediated Storage Access Framework permission flow." >&2\\n'
+            b"exit 1\\n"
+        )
+        total += 1
+        return data, total
     elif member_name == "bin/termux-reload-settings":
         special_replacements = {
             b'''am broadcast --user "$TERMUX__USER_ID" -a "com.termux.app.reload_style" "com.termux" > /dev/null''':
             b'''echo "ShellGPT does not currently implement the Termux theme/settings reload broadcast." >&2
 exit 1'''
         }
+    elif member_name == "bin/termux-change-repo":
+        data = (
+            b"#!/data/data/com.suirei.shellgpt/files/usr/bin/bash\\n"
+            b'echo "termux-change-repo is interactive and not supported in ShellGPT. Edit $PREFIX/etc/apt/sources.list with a non-interactive command instead." >&2\\n'
+            b"exit 1\\n"
+        )
+        total += 1
+        return data, total
     elif member_name == "bin/termux-reset":
         # The upstream reset command also tries to stop Termux's Android
         # service. ShellGPT has no equivalent reset UI yet, so fail safely.
@@ -219,6 +226,7 @@ def patch_archive(archive: Path) -> tuple[int, int]:
                 "bin/termux-wake-lock",
                 "bin/termux-wake-unlock",
                 "bin/termux-setup-storage",
+                "bin/termux-change-repo",
                 "bin/termux-reload-settings",
                 "bin/termux-reset",
             ):
