@@ -53,6 +53,35 @@ class BootstrapPrefixMigrationTests(unittest.TestCase):
         self.assertEqual(count, 0)
         self.assertEqual(actual, source)
 
+    def test_wake_lock_scripts_target_shellgpt_service(self):
+        source = (
+            b'am startservice \\\n'
+            b'\\t--user "$TERMUX__USER_ID" \\\n'
+            b'\\t-a "com.termux.service_wake_lock" \\\n'
+            b'\\t"com.termux/com.termux.app.TermuxService" \\\n'
+            b'\\t> /dev/null'
+        )
+        actual, count = MODULE.rewrite_text(source, "bin/termux-wake-lock")
+        self.assertEqual(count, 1)
+        self.assertIn(b"com.suirei.shellgpt.action.WAKE_LOCK", actual)
+        self.assertIn(b"com.suirei.shellgpt.terminal.ShellGptWakeLockService", actual)
+        self.assertNotIn(b"com.termux/com.termux.app.TermuxService", actual)
+
+    def test_open_uses_android_view_for_urls_without_termux_receiver(self):
+        source = (
+            b'am broadcast --user "$TERMUX__USER_ID" \\\n'
+            b'\\t-a "$ACTION" \\\n'
+            b'\\t-n "com.termux/com.termux.app.TermuxOpenReceiver" \\\n'
+            b'\\t$EXTRAS \\\n'
+            b'\\t-d "$FILE" \\\n'
+            b'\\t> /dev/null'
+        )
+        actual, count = MODULE.rewrite_text(source, "bin/termux-open")
+        self.assertEqual(count, 1)
+        self.assertIn(b"am start --user", actual)
+        self.assertIn(b"http://*|https://*", actual)
+        self.assertNotIn(b"TermuxOpenReceiver", actual)
+
     def test_migration_is_idempotent(self):
         once, first_count = MODULE.rewrite_text(
             b'/data/data/com.termux/files/usr/bin/bash'
