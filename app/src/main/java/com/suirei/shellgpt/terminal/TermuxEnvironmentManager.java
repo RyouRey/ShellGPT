@@ -91,7 +91,8 @@ public final class TermuxEnvironmentManager {
             if (backup.exists()) {
                 deleteRecursively(prefix);
                 backup.renameTo(prefix);
-            } else {
+            } else if (!staging.exists()) {
+                // No old prefix was moved, and staging was already promoted.
                 deleteRecursively(prefix);
             }
             throw e;
@@ -231,7 +232,6 @@ public final class TermuxEnvironmentManager {
             throw new IllegalStateException("Gagal mengamankan prefix lama sebelum instalasi");
         }
         if (!staging.renameTo(prefix)) {
-            if (hadPreviousPrefix) backup.renameTo(prefix);
             throw new IllegalStateException("Gagal memindahkan prefix staging ke " + prefix);
         }
     }
