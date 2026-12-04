@@ -82,6 +82,17 @@ class BootstrapPrefixMigrationTests(unittest.TestCase):
         self.assertIn(b"http://*|https://*", actual)
         self.assertNotIn(b"TermuxOpenReceiver", actual)
 
+    def test_open_url_accepts_only_one_http_or_https_url(self):
+        source = (
+            b"#!/data/data/com.termux/files/usr/bin/sh\n"
+            b'exec am start --user "$TERMUX__USER_ID" -a android.intent.action.VIEW -d "$@"\n'
+        )
+        actual, count = MODULE.rewrite_text(source, "bin/termux-open-url")
+        self.assertEqual(count, 2)
+        self.assertIn(b'http://*|https://*', actual)
+        self.assertIn(b'-d "$1"', actual)
+        self.assertNotIn(b'-d "$@"', actual)
+
     def test_storage_setup_fails_fast_without_termux_receiver(self):
         source = (
             b"#!/data/data/com.termux/files/usr/bin/bash\n"
