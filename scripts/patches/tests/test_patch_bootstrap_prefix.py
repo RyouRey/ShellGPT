@@ -89,7 +89,7 @@ class BootstrapPrefixMigrationTests(unittest.TestCase):
             b'echo "You are going to reset your Termux installation."\n'
         )
         actual, count = MODULE.rewrite_text(source, "bin/termux-reset")
-        self.assertEqual(count, 1)
+        self.assertEqual(count, 2)
         self.assertIn(b"termux-reset is disabled in ShellGPT", actual)
         self.assertNotIn(b"com.termux.app.TermuxService", actual)
         self.assertNotIn(b"rm -rf", actual)
