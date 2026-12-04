@@ -138,17 +138,15 @@ exit 1'''
 exit 1'''
         }
     elif member_name == "bin/termux-reset":
-        special_replacements = {
-            b'''#!/data/data/com.suirei.shellgpt/files/usr/bin/bash
-
-unset LD_PRELOAD LD_LIBRARY_PATH''':
-            b'''#!/data/data/com.suirei.shellgpt/files/usr/bin/bash
-
-echo "termux-reset is disabled in ShellGPT. Clear ShellGPT app data to remove the private environment." >&2
-exit 1
-
-unset LD_PRELOAD LD_LIBRARY_PATH'''
-        }
+        # The upstream reset command also tries to stop Termux's Android
+        # service. ShellGPT has no equivalent reset UI yet, so fail safely.
+        data = (
+            b"#!/data/data/com.suirei.shellgpt/files/usr/bin/bash\\n"
+            b'echo "termux-reset is disabled in ShellGPT. Clear ShellGPT app data to remove the private environment." >&2\\n'
+            b"exit 1\\n"
+        )
+        total += 1
+        return data, total
 
     for old, new in special_replacements.items():
         count = data.count(old)
@@ -215,6 +213,18 @@ def patch_archive(archive: Path) -> tuple[int, int]:
             termux_info = check.read("bin/termux-info")
             if b'echo -n "com.suirei.shellgpt"' not in termux_info:
                 raise RuntimeError("bin/termux-info package identifier was not migrated")
+
+            for name in (
+                "bin/termux-open",
+                "bin/termux-wake-lock",
+                "bin/termux-wake-unlock",
+                "bin/termux-setup-storage",
+                "bin/termux-reload-settings",
+                "bin/termux-reset",
+            ):
+                payload = check.read(name)
+                if b"com.termux/" in payload or b"com.termux.app." in payload:
+                    raise RuntimeError(f"{name} still calls a missing Termux Android component")
 
         os.replace(temporary, archive)
         return changed_files, replacements
