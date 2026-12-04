@@ -659,6 +659,20 @@ jobs:
 
           echo "Bootstrap build command completed."
 
+      - name: Migrate generated bootstrap to ShellGPT private paths
+        working-directory: termux-packages
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          BOOTSTRAP="$(find . -type f -name 'bootstrap-aarch64.zip' -print -quit)"
+          test -n "$BOOTSTRAP"
+
+          python3 "$GITHUB_WORKSPACE/shellgpt/scripts/ci/patch-bootstrap-prefix.py" "$BOOTSTRAP"
+
+          # Recalculate the checksum after the deterministic text migration.
+          sha256sum "$BOOTSTRAP"
+
       - name: Collect bootstrap artifact
         shell: bash
         run: |
