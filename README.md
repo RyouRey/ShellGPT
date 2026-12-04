@@ -46,7 +46,7 @@ The Termux terminal modules are local Gradle projects; the terminal implementati
 
 ## Package manager scope
 
-`apt`, `dpkg`, and `pkg` operate only inside ShellGPT's private prefix. They do not install packages into Android's system partition. Python and `pip` are available only when their packages are present in the bootstrap/package repository and have been successfully installed into this prefix.
+`apt`, `dpkg`, and `pkg` operate only inside ShellGPT's private prefix. They do not install packages into Android's system partition. The inspected ARM64 bootstrap includes Python 3.14; `pip` is provided by the separate `python-pip` package and can be installed with `pkg install python-pip`.
 
 Android sandbox and SELinux restrictions still apply. Root access is not implied; any `su` operation is separate and must be explicitly requested.
 
