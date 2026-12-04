@@ -55,7 +55,7 @@ The single persistent terminal session starts `$PREFIX/bin/bash --login -i`. The
 The bootstrap includes several commands that normally call components from the full Termux Android app. ShellGPT is not that app, so its bootstrap migration adapts only the integrations that have a ShellGPT-side implementation:
 
 - `termux-wake-lock` and `termux-wake-unlock` call ShellGPT's private `ShellGptWakeLockService`. The CPU partial wake lock has a 12-hour safety timeout and is released by the unlock command or when the service is destroyed.
-- `termux-open` supports opening HTTP and HTTPS URLs through Android's normal `ACTION_VIEW` intent. Sharing app-private/local files and `--send` are not implemented.
+- `termux-open` and `termux-open-url` support opening a single HTTP or HTTPS URL through Android's normal `ACTION_VIEW` intent. Sharing app-private/local files and `--send` are not implemented.
 - `termux-setup-storage` is intentionally disabled. Android shared-storage access needs an app-mediated Storage Access Framework permission flow; the old Termux broadcast receiver does not exist in ShellGPT.
 - `termux-change-repo` is intentionally disabled because it opens an interactive dialog, which is not supported by the display-only AI terminal. Edit the apt source configuration with a non-interactive command instead.
 - `termux-reload-settings` is intentionally disabled because ShellGPT does not implement the Termux settings/theme reload receiver.
