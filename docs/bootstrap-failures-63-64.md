@@ -117,3 +117,109 @@ The previous proposed fallback returns zero supplementary groups from `_getgroup
 ## Handoff
 
 Start the next repair session from this file and branch `fix/bootstrap-ci-hardening`. The immediate blocker is the libtirpc 1.3.8 `_getgroups()` source matcher. #63's malformed newline insertion was corrected in #64; do not reintroduce it. Neither run produced a bootstrap artifact.
+
+
+---
+
+# Bootstrap workflow failures #65–#69
+
+- Repository: `RyouRey/ShellGPT`
+- Branch: `fix/bootstrap-ci-hardening`
+- Workflow: `.github/workflows/build-termux-bootstrap.yml`
+- Recorded: 2026-12-04
+- Scope: all five run summaries, job steps, and failed-step logs inspected.
+
+## Confirmed run results
+
+| Run | Commit | Result | Failed stage | Run URL |
+|---|---|---|---|---|
+| #65 | `d3927e3b3f2b82b5a426f08cf2b8f1ade9078d50` | `failure` | Regression test: Android branch validation | https://github.com/RyouRey/ShellGPT/actions/runs/47329771305 |
+| #66 | `d01ee498bddabd7ef11c1f37cf8bf22c120abcc3` | `failure` | Regression test: branch marker parsing | https://github.com/RyouRey/ShellGPT/actions/runs/47329873198 |
+| #67 | `35072d05d77eb3afdda7f971745b48c83173741d` | `failure` | Regression test: branch marker parsing | https://github.com/RyouRey/ShellGPT/actions/runs/47329882918 |
+| #68 | `89bb87105e09c7cdd4ea0915057c1219a2b1f76c` | `failure` | Regression test: branch marker parsing | https://github.com/RyouRey/ShellGPT/actions/runs/47329959529 |
+| #69 | `ebe4eee667ffa64396831c429676bca4f2be1af2` | `failure` | Regression test: branch marker parsing | https://github.com/RyouRey/ShellGPT/actions/runs/47329982700 |
+
+Job IDs:
+- #65: `145030136115`
+- #66: `145030488020`
+- #67: `145030523327`
+- #68: `145030792203`
+- #69: `145030877122`
+
+## Common workflow progression
+
+All five runs passed:
+- Checkout ShellGPT and pinned Termux packages
+- Savannah URL redirection
+- ShellGPT package configuration
+- Android POSIX semaphore compatibility
+- Docker/AppArmor/FUSE CI configuration
+- Docker output permissions
+- GMP langinfo diagnostics
+- coreutils, findutils and less Android compatibility
+
+All five failed in step **Prepare Android Bionic compatibility patches**, at the newly inserted libtirpc regression test. Consequently:
+- ARM64 bootstrap build was skipped.
+- Artifact collection was skipped.
+- Artifact upload was skipped.
+- None of these runs tested libtirpc compilation or lsof linking.
+
+## Failure #65 — validator included the upstream body in the Android region
+
+The helper's `ANDROID_BEGIN` constant incorrectly included both the Android fallback and the `#else` directive. Validation then sliced from the end of that constant to `ANDROID_END`, which was actually the original upstream body, and treated it as Android code.
+
+The resulting error was:
+
+```text
+Unsupported group-enumeration call leaked into Android branch.
+```
+
+This was a bug in our new validation code, not a newly observed Bionic incompatibility.
+
+## Failures #66–#69 — test and helper disagreed about marker boundaries
+
+The first attempted correction split the helper's marker definition and validation inconsistently:
+- The test attempted to find `#else /* !__ANDROID__ */` inside a slice that began after that marker.
+- In #67–#69, this raised `ValueError: not enough values to unpack`.
+- In #66, the test failed earlier while looking for the Android fallback in the wrongly sliced region.
+
+The repeated commits changed assertions or comments without correcting the underlying marker model. These four runs are one repeated test-design failure, not four independent package failures.
+
+## Corrective change committed after #69
+
+Commit `6af4982625dc34c4fa441eb6c06abf46318d0e56`:
+- `ANDROID_BEGIN` now contains only the Android conditional and fallback.
+- A separate `ANDROID_ELSE` constant represents `#else /* !__ANDROID__ */`.
+- `ANDROID_END` represents the closing conditional.
+- Validation extracts the Android region strictly between BEGIN and ELSE.
+- Validation extracts the upstream region strictly between ELSE and END.
+- Each marker must occur exactly once.
+- The original upstream group-enumeration calls must remain in the upstream region only.
+
+Commit `547ca4b583174f9ecd989e6b0ff3ec8e254e709c` updates the regression test to use the same three explicit markers and validate each branch independently.
+
+## Current verification state at handoff
+
+- Run #70 (`6af4982`) was triggered for the helper correction while the previous test revision was still present; do not use it as the final verdict for the paired helper+test correction.
+- Run #71 (`547ca4b`) contains both the helper and regression-test corrections and is the relevant validation run.
+- At the time of this note, #70 and #71 had not yet completed.
+- Do not claim the fix is verified until #71 completes successfully and its job steps are inspected.
+- Even if the regression test passes, a real pinned-source patch application and isolated ARM64/API 24 libtirpc build remain required before declaring libtirpc fixed.
+
+## Resume checklist
+
+- [ ] Check final status and step logs for #71.
+- [ ] If #71 fails, inspect its first failing assertion/log line; do not make speculative edits.
+- [ ] If #71 passes the regression test, inspect the actual source from pinned libtirpc 1.3.8 and test patch application against it.
+- [ ] Compile libtirpc in isolation for aarch64 / Android API 24.
+- [ ] Build lsof after its dependency passes.
+- [ ] Only then run the full ARM64 bootstrap.
+- [ ] Confirm ZIP and SHA256 artifact upload.
+
+## Lessons to preserve
+
+1. Keep marker definitions semantically atomic: BEGIN, ELSE, END must each denote one boundary.
+2. Regression tests must parse the exact structure emitted by the helper, not reconstruct assumptions about a marker's contents.
+3. A successful fixture test is not equivalent to validating the exact pinned upstream source.
+4. Never interpret a preparation-stage regression-test failure as a compiler or package failure.
+5. Do not modify unrelated compatibility hooks while fixing this libtirpc-only issue.
