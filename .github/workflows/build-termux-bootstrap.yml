@@ -395,6 +395,10 @@ jobs:
           mkdir -p scripts/ci
           install -m 0755 "$HELPER" scripts/ci/patch-termux-compat.py
 
+          LIBTIRPC_HELPER="$GITHUB_WORKSPACE/shellgpt/scripts/patches/patch-libtirpc.py"
+          python3 -m py_compile "$LIBTIRPC_HELPER"
+          install -m 0755 "$LIBTIRPC_HELPER" scripts/ci/patch-libtirpc.py
+
           # Patch the upstream Perl pre-configure hook. At this point
           # TERMUX_PKG_SRCDIR exists, so POSIX.xs can be changed before make.
           python3 - <<'PY'
@@ -505,9 +509,28 @@ jobs:
               print("Integrated Bash Android Bionic compatibility hook.")
           else:
               print("Bash Android compatibility hook already present.")
+
+          # libtirpc _getgroups() uses group-enumeration APIs unavailable
+          # at Android API 24. Keep upstream behavior on other platforms.
+          libtirpc_path = Path("packages/libtirpc/build.sh")
+          libtirpc_content = libtirpc_path.read_text()
+          libtirpc_call = '\tpython3 "$TERMUX_SCRIPTDIR/scripts/ci/patch-libtirpc.py" "$TERMUX_PKG_SRCDIR"'
+          autoreconf_marker = "\tautoreconf -fiv"
+          if libtirpc_content.count(autoreconf_marker) != 1:
+              raise SystemExit("Expected one libtirpc autoreconf pre-configure line; refusing to patch.")
+          if libtirpc_call not in libtirpc_content:
+              libtirpc_content = libtirpc_content.replace(
+                  autoreconf_marker, libtirpc_call + "\\n" + autoreconf_marker, 1
+              )
+              libtirpc_path.write_text(libtirpc_content)
+          if libtirpc_content.count(libtirpc_call) != 1:
+              raise SystemExit("libtirpc Android compatibility hook is not unique.")
+          print("Integrated libtirpc Android API 24 compatibility hook.")
           PY
 
           grep -n -A4 'termux_step_pre_configure()' packages/perl/build.sh
+          bash -n packages/libtirpc/build.sh
+          grep -Fq 'patch-libtirpc.py' packages/libtirpc/build.sh
           # command-not-found consumes this macro as a C++ string literal.
           # Derive it from the active Termux prefix; never hard-code the path.
           python3 - <<'PY'
