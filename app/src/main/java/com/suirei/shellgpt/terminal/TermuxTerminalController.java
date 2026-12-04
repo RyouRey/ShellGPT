@@ -24,6 +24,7 @@ public final class TermuxTerminalController {
     private TerminalSession terminalSession;
     private TerminalView attachedView;
     private boolean commandRunning;
+    private Runnable activeCommandPoll;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     public interface CommandCallback { void onComplete(String output, int exitCode); void onError(String message); }
@@ -155,8 +156,15 @@ public final class TermuxTerminalController {
         }
 
         final long deadline = android.os.SystemClock.uptimeMillis() + 120000L;
-        mainHandler.postDelayed(new Runnable() {
+        final Runnable poll = new Runnable() {
             private boolean callbackDelivered;
+
+            private void releaseQueue() {
+                synchronized (TermuxTerminalController.this) {
+                    commandRunning = false;
+                    if (activeCommandPoll == this) activeCommandPoll = null;
+                }
+            }
 
             @Override public void run() {
                 String transcript = currentTranscript();
@@ -169,10 +177,10 @@ public final class TermuxTerminalController {
                         ? transcript.substring(before.length(), at)
                         : transcript.substring(Math.max(0, at - 12000), at);
                     output = output.replaceFirst("^\\s*\\n", "").trim();
-                    synchronized (TermuxTerminalController.this) { commandRunning = false; }
+                    releaseQueue();
                     if (!callbackDelivered) callback.onComplete(output, status);
                 } else if (terminalSession == null || !terminalSession.isRunning()) {
-                    synchronized (TermuxTerminalController.this) { commandRunning = false; }
+                    releaseQueue();
                     if (!callbackDelivered) callback.onError("Sesi terminal berhenti sebelum completion marker diterima");
                 } else {
                     if (!callbackDelivered && android.os.SystemClock.uptimeMillis() >= deadline) {
@@ -184,7 +192,9 @@ public final class TermuxTerminalController {
                     mainHandler.postDelayed(this, callbackDelivered ? 1000 : 100);
                 }
             }
-        }, 100);
+        };
+        synchronized (this) { activeCommandPoll = poll; }
+        mainHandler.postDelayed(poll, 100);
     }
 
     private String currentTranscript() {
@@ -203,10 +213,17 @@ public final class TermuxTerminalController {
     public void detach(TerminalView view) { if (attachedView == view) attachedView = null; }
 
     public void close() {
-        attachedView = null;
-        if (terminalSession != null) {
-            terminalSession.finishIfRunning();
-            terminalSession = null;
+        synchronized (this) {
+            attachedView = null;
+            if (activeCommandPoll != null) {
+                mainHandler.removeCallbacks(activeCommandPoll);
+                activeCommandPoll = null;
+            }
+            commandRunning = false;
+            if (terminalSession != null) {
+                terminalSession.finishIfRunning();
+                terminalSession = null;
+            }
         }
     }
 
