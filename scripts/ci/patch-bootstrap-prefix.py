@@ -141,9 +141,9 @@ exit 1'''
         # The upstream reset command also tries to stop Termux's Android
         # service. ShellGPT has no equivalent reset UI yet, so fail safely.
         data = (
-            b"#!/data/data/com.suirei.shellgpt/files/usr/bin/bash\\n"
-            b'echo "termux-reset is disabled in ShellGPT. Clear ShellGPT app data to remove the private environment." >&2\\n'
-            b"exit 1\\n"
+            b"#!/data/data/com.suirei.shellgpt/files/usr/bin/bash\n"
+            b'echo "termux-reset is disabled in ShellGPT. Clear ShellGPT app data to remove the private environment." >&2\n'
+            b"exit 1\n"
         )
         total += 1
         return data, total
