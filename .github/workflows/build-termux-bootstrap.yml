@@ -63,6 +63,65 @@ jobs:
 
           echo "Savannah URL scan completed."
 
+      - name: Add checksum-verified Nano source mirrors
+        working-directory: termux-packages
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("packages/nano/build.sh")
+          content = path.read_text()
+          checksum = "TERMUX_PKG_SHA256=a9affc52c9596ee0682bcdd4ceb3c0b235eb221d83d733dfd9b0dff45897cb0d"
+          source_url = 'TERMUX_PKG_SRCURL="https://nano-editor.org/dist/latest/nano-$TERMUX_PKG_VERSION.tar.xz"'
+          hook = r'''
+          termux_step_get_source() {
+          	local archive="$TERMUX_PKG_CACHEDIR/nano-$TERMUX_PKG_VERSION.tar.xz"
+          	local url
+          	local -a urls=(
+          		"https://mirrors.kernel.org/gnu/nano/nano-$TERMUX_PKG_VERSION.tar.xz"
+          		"https://ftp.gwdg.de/pub/gnu/ftp/gnu/nano/nano-$TERMUX_PKG_VERSION.tar.xz"
+          		"https://nano-editor.org/dist/v9/nano-$TERMUX_PKG_VERSION.tar.xz"
+          	)
+
+          	mkdir -p "$TERMUX_PKG_CACHEDIR"
+          	for url in "${urls[@]}"; do
+          		echo "Trying Nano source mirror: $url"
+          		if termux_download "$url" "$archive" "$TERMUX_PKG_SHA256"; then
+          			echo "Nano source downloaded and SHA256 verified: $url"
+          			cd "$TERMUX_PKG_TMPDIR"
+          			termux_extract_src_archive
+          			return 0
+          		fi
+          		echo "Nano mirror failed download/checksum; trying the next source."
+          	done
+
+          	termux_error_exit "All Nano source mirrors failed for nano-$TERMUX_PKG_VERSION.tar.xz"
+          }
+          '''.strip()
+
+          if content.count(checksum) != 1:
+              raise SystemExit("Nano 9.3 pinned SHA256 changed or is not unique; refusing to patch.")
+          if content.count(source_url) != 1:
+              raise SystemExit("Expected pinned Nano source URL not found exactly once; refusing to patch.")
+          if "termux_step_get_source()" in content:
+              raise SystemExit("Nano already has a custom source hook; inspect it instead of overwriting.")
+          content = content.rstrip() + "\n\n" + hook + "\n"
+          path.write_text(content)
+
+          patched = path.read_text()
+          if patched.count(checksum) != 1 or patched.count("termux_step_get_source() {") != 1:
+              raise SystemExit("Nano mirror hook verification failed.")
+          if "termux_download \"$url\" \"$archive\" \"$TERMUX_PKG_SHA256\"" not in patched:
+              raise SystemExit("Nano mirror hook does not pass the pinned checksum to termux_download.")
+          print("Installed Nano source mirror fallback with the original pinned SHA256.")
+          PY
+
+          bash -n packages/nano/build.sh
+          grep -n -A22 '^termux_step_get_source()' packages/nano/build.sh
+          grep -q 'TERMUX_PKG_SHA256=a9affc52c9596ee0682bcdd4ceb3c0b235eb221d83d733dfd9b0dff45897cb0d' packages/nano/build.sh
       - name: Configure ShellGPT package
         working-directory: termux-packages
         shell: bash
