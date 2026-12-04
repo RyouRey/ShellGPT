@@ -69,9 +69,12 @@ class LibtirpcPatchTests(unittest.TestCase):
             for marker in (PATCHER.ANDROID_BEGIN, PATCHER.ANDROID_ELSE, PATCHER.ANDROID_END):
                 self.assertEqual(patched_twice.count(marker), 1)
 
-            begin = patched_twice.index(PATCHER.ANDROID_BEGIN) + len(PATCHER.ANDROID_BEGIN)
+            begin = patched_twice.index(PATCHER.ANDROID_BEGIN)
             else_at = patched_twice.index(PATCHER.ANDROID_ELSE, begin)
             end = patched_twice.index(PATCHER.ANDROID_END, else_at)
+            # ANDROID_BEGIN includes the entire #ifdef + fallback body.
+            # Start at the marker itself; slicing after its length drops the
+            # fallback and produces an empty Android region.
             android = patched_twice[begin:else_at]
             upstream = patched_twice[else_at + len(PATCHER.ANDROID_ELSE):end]
 
