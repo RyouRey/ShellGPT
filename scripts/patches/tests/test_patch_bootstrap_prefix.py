@@ -91,6 +91,7 @@ class BootstrapPrefixMigrationTests(unittest.TestCase):
         self.assertEqual(count, 2)
         self.assertIn(b'http://*|https://*', actual)
         self.assertIn(b'-d "$1"', actual)
+        self.assertIn(b"TERMUX__USER_ID=0", actual)
         self.assertNotIn(b'-d "$@"', actual)
 
     def test_storage_setup_fails_fast_without_termux_receiver(self):
