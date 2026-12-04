@@ -35,7 +35,7 @@ def _matching_delimiter(text: str, start: int, opening: str, closing: str) -> in
                 state = "code"
                 i += 1
         elif state in ("string", "char"):
-            if ch == "\\\\":
+            if ch == "\\":
                 i += 1
             elif (state == "string" and ch == '"') or (state == "char" and ch == "'"):
                 state = "code"
