@@ -84,10 +84,16 @@ public final class TermuxEnvironmentManager {
             if (!isInstalled()) {
                 throw new IllegalStateException("Bootstrap diekstrak tetapi validasi bash/apt/dpkg/pkg/libtermux-exec gagal");
             }
+            deleteRecursively(backup);
             Log.i(TAG, "Termux bootstrap installed at " + prefix);
         } catch (Exception e) {
             deleteRecursively(staging);
-            if (!prefix.exists() && backup.exists()) backup.renameTo(prefix);
+            if (backup.exists()) {
+                deleteRecursively(prefix);
+                backup.renameTo(prefix);
+            } else {
+                deleteRecursively(prefix);
+            }
             throw e;
         }
     }
@@ -226,7 +232,6 @@ public final class TermuxEnvironmentManager {
             if (hadPreviousPrefix) backup.renameTo(prefix);
             throw new IllegalStateException("Gagal memindahkan prefix staging ke " + prefix);
         }
-        deleteRecursively(backup);
     }
 
     private boolean isExecutablePath(String path) {
