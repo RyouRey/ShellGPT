@@ -82,6 +82,26 @@ class BootstrapPrefixMigrationTests(unittest.TestCase):
         self.assertIn(b"http://*|https://*", actual)
         self.assertNotIn(b"TermuxOpenReceiver", actual)
 
+    def test_storage_setup_fails_fast_without_termux_receiver(self):
+        source = (
+            b"#!/data/data/com.termux/files/usr/bin/bash\\n"
+            b"am broadcast --user 0 -a com.termux.app.reload_style\\n"
+        )
+        actual, count = MODULE.rewrite_text(source, "bin/termux-setup-storage")
+        self.assertEqual(count, 2)
+        self.assertIn(b"Storage Access Framework", actual)
+        self.assertNotIn(b"am broadcast", actual)
+
+    def test_change_repo_fails_fast_instead_of_waiting_for_dialog_input(self):
+        source = (
+            b"#!/data/data/com.termux/files/usr/bin/bash\\n"
+            b"dialog --radiolist\\n"
+        )
+        actual, count = MODULE.rewrite_text(source, "bin/termux-change-repo")
+        self.assertEqual(count, 2)
+        self.assertIn(b"termux-change-repo is interactive", actual)
+        self.assertNotIn(b"dialog --radiolist", actual)
+
     def test_reset_command_fails_safely_without_termux_service(self):
         source = (
             b"#!/data/data/com.termux/files/usr/bin/bash\n"
