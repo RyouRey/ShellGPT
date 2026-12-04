@@ -57,6 +57,7 @@ public final class TermuxEnvironmentManager {
     }
 
     public synchronized void installIfNeeded() throws Exception {
+        recoverPreviousPrefix();
         if (isInstalled()) return;
         String[] supportedAbis = android.os.Build.SUPPORTED_ABIS;
         if (supportedAbis.length == 0 || !"arm64-v8a".equalsIgnoreCase(supportedAbis[0])) {
@@ -97,6 +98,21 @@ public final class TermuxEnvironmentManager {
             }
             throw e;
         }
+    }
+
+    private void recoverPreviousPrefix() throws Exception {
+        if (!backup.exists() && !isSymlink(backup)) return;
+        if (isInstalled()) {
+            // The new prefix passed its health check before the process stopped.
+            deleteRecursively(backup);
+            return;
+        }
+        deleteRecursively(prefix);
+        if (!backup.renameTo(prefix)) {
+            throw new IllegalStateException("Gagal memulihkan prefix sebelumnya dari backup");
+        }
+        // If the restored prefix is still incomplete, installIfNeeded() will
+        // replace it through the normal staging/rollback path below.
     }
 
     private void verifyBootstrapChecksum() throws Exception {
