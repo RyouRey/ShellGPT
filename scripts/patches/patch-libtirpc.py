@@ -61,7 +61,7 @@ def _matching_delimiter(text: str, start: int, opening: str, closing: str) -> in
 
 
 def _locate_getgroups(text: str) -> tuple[int, int]:
-    """Locate the actual _getgroups definition, supporting K&R and ANSI forms."""
+    """Locate the ANSI-style _getgroups definition used by pinned libtirpc 1.3.8."""
     declaration = re.compile(r"(?m)^\s*static\s+int\s+_getgroups\s*\(")
     matches = list(declaration.finditer(text))
     definitions: list[tuple[int, int]] = []
