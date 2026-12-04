@@ -6,6 +6,8 @@ on:
   push:
     paths:
       - '.github/workflows/build-termux-bootstrap.yml'
+      - 'scripts/ci/**'
+      - 'scripts/patches/**'
 
 permissions:
   contents: read
@@ -24,7 +26,8 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: termux/termux-packages
-          ref: master
+          # Pin to the exact upstream revision used by Build #47 for reproducibility.
+          ref: 463d49939b992e4ea5acd12e636c4053fb8b3377
           path: termux-packages
 
       - name: Redirect Savannah download sources
@@ -60,6 +63,65 @@ jobs:
 
           echo "Savannah URL scan completed."
 
+      - name: Add checksum-verified Nano source mirrors
+        working-directory: termux-packages
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("packages/nano/build.sh")
+          content = path.read_text()
+          checksum = "TERMUX_PKG_SHA256=a9affc52c9596ee0682bcdd4ceb3c0b235eb221d83d733dfd9b0dff45897cb0d"
+          source_url = 'TERMUX_PKG_SRCURL="https://nano-editor.org/dist/latest/nano-$TERMUX_PKG_VERSION.tar.xz"'
+          hook = r'''
+          termux_step_get_source() {
+          	local archive="$TERMUX_PKG_CACHEDIR/nano-$TERMUX_PKG_VERSION.tar.xz"
+          	local url
+          	local -a urls=(
+          		"https://mirrors.kernel.org/gnu/nano/nano-$TERMUX_PKG_VERSION.tar.xz"
+          		"https://ftp.gwdg.de/pub/gnu/ftp/gnu/nano/nano-$TERMUX_PKG_VERSION.tar.xz"
+          		"https://nano-editor.org/dist/v9/nano-$TERMUX_PKG_VERSION.tar.xz"
+          	)
+
+          	mkdir -p "$TERMUX_PKG_CACHEDIR"
+          	for url in "${urls[@]}"; do
+          		echo "Trying Nano source mirror: $url"
+          		if termux_download "$url" "$archive" "$TERMUX_PKG_SHA256"; then
+          			echo "Nano source downloaded and SHA256 verified: $url"
+          			cd "$TERMUX_PKG_TMPDIR"
+          			termux_extract_src_archive
+          			return 0
+          		fi
+          		echo "Nano mirror failed download/checksum; trying the next source."
+          	done
+
+          	termux_error_exit "All Nano source mirrors failed for nano-$TERMUX_PKG_VERSION.tar.xz"
+          }
+          '''.strip()
+
+          if content.count(checksum) != 1:
+              raise SystemExit("Nano 9.3 pinned SHA256 changed or is not unique; refusing to patch.")
+          if content.count(source_url) != 1:
+              raise SystemExit("Expected pinned Nano source URL not found exactly once; refusing to patch.")
+          if "termux_step_get_source()" in content:
+              raise SystemExit("Nano already has a custom source hook; inspect it instead of overwriting.")
+          content = content.rstrip() + "\n\n" + hook + "\n"
+          path.write_text(content)
+
+          patched = path.read_text()
+          if patched.count(checksum) != 1 or patched.count("termux_step_get_source() {") != 1:
+              raise SystemExit("Nano mirror hook verification failed.")
+          if "termux_download \"$url\" \"$archive\" \"$TERMUX_PKG_SHA256\"" not in patched:
+              raise SystemExit("Nano mirror hook does not pass the pinned checksum to termux_download.")
+          print("Installed Nano source mirror fallback with the original pinned SHA256.")
+          PY
+
+          bash -n packages/nano/build.sh
+          grep -n -A22 '^termux_step_get_source()' packages/nano/build.sh
+          grep -q 'TERMUX_PKG_SHA256=a9affc52c9596ee0682bcdd4ceb3c0b235eb221d83d733dfd9b0dff45897cb0d' packages/nano/build.sh
       - name: Configure ShellGPT package
         working-directory: termux-packages
         shell: bash
@@ -317,6 +379,40 @@ jobs:
               print("Disabled endpwent detection for Android coreutils build.")
           PY
 
+      - name: Fix findutils endpwent detection for Android
+        working-directory: termux-packages
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("packages/findutils/build.sh")
+          content = path.read_text()
+          marker = "termux_step_pre_configure() {"
+          setting = "\texport ac_cv_func_endpwent=no"
+
+          if setting in content:
+              print("findutils endpwent configure override already present.")
+          elif content.count(marker) == 1:
+              content = content.replace(marker, marker + "\n" + setting, 1)
+              path.write_text(content)
+              print("Disabled endpwent detection for Android findutils build.")
+          elif content.count(marker) == 0:
+              content = content.rstrip() + "\n\ntermux_step_pre_configure() {\n" + setting + "\n}\n"
+              path.write_text(content)
+              print("Added Android findutils pre-configure hook for endpwent.")
+          else:
+              raise SystemExit("Multiple findutils pre-configure hooks found; refusing to patch.")
+
+          if setting not in path.read_text():
+              raise SystemExit("findutils endpwent override verification failed.")
+          PY
+
+          grep -n -A3 'termux_step_pre_configure()' packages/findutils/build.sh
+          grep -q 'ac_cv_func_endpwent=no' packages/findutils/build.sh
+
       - name: Fix less langinfo compatibility for Android Bionic
         working-directory: termux-packages
         shell: bash
@@ -345,12 +441,29 @@ jobs:
           print("Patched less to install and validate Android langinfo compatibility header.")
           PY
 
-      - name: Patch Perl ctermid compatibility for Android Bionic
+      - name: Prepare Android Bionic compatibility patches
         working-directory: termux-packages
         shell: bash
         run: |
           set -euo pipefail
 
+          HELPER="$GITHUB_WORKSPACE/shellgpt/scripts/ci/patch-termux-compat.py"
+          python3 -m py_compile "$HELPER"
+
+          # The Termux checkout is mounted into the build container. Install
+          # the helper there so Perl's package hook can call it after extraction.
+          mkdir -p scripts/ci
+          install -m 0755 "$HELPER" scripts/ci/patch-termux-compat.py
+
+          LIBTIRPC_HELPER="$GITHUB_WORKSPACE/shellgpt/scripts/patches/patch-libtirpc.py"
+          python3 -m py_compile "$LIBTIRPC_HELPER"
+          python3 -m unittest discover \
+            -s "$GITHUB_WORKSPACE/shellgpt/scripts/patches/tests" \
+            -p "test_*.py" -v
+          install -m 0755 "$LIBTIRPC_HELPER" scripts/ci/patch-libtirpc.py
+
+          # Patch the upstream Perl pre-configure hook. At this point
+          # TERMUX_PKG_SRCDIR exists, so POSIX.xs can be changed before make.
           python3 - <<'PY'
           from pathlib import Path
 
@@ -361,34 +474,176 @@ jobs:
           }"""
           new = """termux_step_pre_configure() {
           \tsed -i "s/-D_LARGEFILE_SOURCE/-D_LARGEFILE64_SOURCE -D_GNU_SOURCE/g" $(grep -srl "\\-D_LARGEFILE_SOURCE")
-
-          \t# Android Bionic does not expose ctermid(); use the conventional
-          \t# controlling-terminal path for Perl's POSIX::ctermid wrapper.
-          \tpython3 - "$TERMUX_PKG_SRCDIR/ext/POSIX/POSIX.xs" <<'PERL_CTERMID_PATCH'
-          from pathlib import Path
-          import sys
-
-          source = Path(sys.argv[1])
-          text = source.read_text()
-          old_call = "\tRETVAL = ctermid(s);"
-          new_call = "\n".join([
-              "#ifdef __ANDROID__",
-              "\tRETVAL = (char *)\"/dev/tty\";",
-              "#else",
-              "\tRETVAL = ctermid(s);",
-              "#endif",
-          ])
-          if text.count(old_call) != 1:
-              raise SystemExit("Expected exactly one POSIX::ctermid call; refusing to patch.")
-          source.write_text(text.replace(old_call, new_call, 1))
-          print("Patched Perl POSIX::ctermid for Android Bionic.")
-          PERL_CTERMID_PATCH
+          \tpython3 "$TERMUX_SCRIPTDIR/scripts/ci/patch-termux-compat.py" perl "$TERMUX_PKG_SRCDIR"
           }"""
           if content.count(old) != 1:
               raise SystemExit("Expected Perl pre-configure hook not found exactly once; refusing to patch.")
           path.write_text(content.replace(old, new, 1))
-          print("Added Android ctermid compatibility patch to Perl build hook.")
+          print("Integrated Perl ctermid helper into the actual package build hook.")
+
+          # attr 2.6.0 uses glibc's IFTODT helper, which Bionic does not expose.
+          # Apply an equivalent Linux file-type conversion after source extraction.
+          attr_path = Path("packages/attr/build.sh")
+          attr_content = attr_path.read_text()
+          attr_hook = """
+          termux_step_pre_configure() {
+          \tpython3 "$TERMUX_SCRIPTDIR/scripts/ci/patch-termux-compat.py" attr "$TERMUX_PKG_SRCDIR"
+          }
+          """
+          if "patch-termux-compat.py\" attr " not in attr_content:
+              attr_path.write_text(attr_content.rstrip() + chr(10) + chr(10) + attr_hook.lstrip())
+              print("Integrated attr IFTODT Android compatibility hook.")
+          else:
+              print("attr IFTODT compatibility hook already present.")
+
+          # libacl ships a separate copy of walk_tree.c with the same Bionic
+          # incompatibility, so patch it in its own package pre-configure hook.
+          libacl_path = Path("packages/libacl/build.sh")
+          libacl_content = libacl_path.read_text()
+          libacl_hook = """
+          termux_step_pre_configure() {
+          \tpython3 "$TERMUX_SCRIPTDIR/scripts/ci/patch-termux-compat.py" libacl "$TERMUX_PKG_SRCDIR"
+          }
+          """
+          if "patch-termux-compat.py\" libacl " not in libacl_content:
+              libacl_path.write_text(libacl_content.rstrip() + chr(10) + chr(10) + libacl_hook.lstrip())
+              print("Integrated libacl IFTODT Android compatibility hook.")
+          else:
+              print("libacl IFTODT compatibility hook already present.")
+
+          # NDK r27+ exposes timezone_t even when targeting API < 35, while
+          # tzalloc/mktime_z are only available from API 35. Hide the type
+          # below API 35 so gnulib selects its portable replacement.
+          tar_path = Path("packages/tar/build.sh")
+          tar_content = tar_path.read_text()
+          old_tar = "\tautoreconf -fi"
+          new_tar = '\tpython3 "$TERMUX_SCRIPTDIR/scripts/ci/patch-termux-compat.py" tar "$TERMUX_STANDALONE_TOOLCHAIN/sysroot/usr/include"\n\tautoreconf -fi'
+          if tar_content.count(old_tar) != 1:
+              raise SystemExit("Expected one tar autoreconf pre-configure line; refusing to patch.")
+          if "patch-termux-compat.py\" tar " not in tar_content:
+              tar_path.write_text(tar_content.replace(old_tar, new_tar, 1))
+              print("Integrated tar Android timezone API-level compatibility hook.")
+          else:
+              print("tar timezone compatibility hook already present.")
+
+          # dpkg's sync_file_range calls are optional writeback hints. Bionic
+          # exposes this API from API 26, but the bootstrap sysroot targets API 24.
+          # Preserve dpkg's existing pre-configure actions and add the source patch.
+          dpkg_path = Path("packages/dpkg/build.sh")
+          dpkg_content = dpkg_path.read_text()
+          dpkg_call = '\tpython3 "$TERMUX_SCRIPTDIR/scripts/ci/patch-termux-compat.py" dpkg "$TERMUX_PKG_SRCDIR"'
+          if dpkg_call not in dpkg_content:
+              lines = dpkg_content.splitlines(keepends=True)
+              matches = [i for i, line in enumerate(lines)
+                         if line.lstrip().startswith("sed -i")
+                         and "scripts/dpkg-architecture.pl" in line]
+              if len(matches) != 1:
+                  raise SystemExit("Expected one dpkg architecture rewrite in pre-configure; refusing to patch.")
+              lines.insert(matches[0] + 1, dpkg_call + "\n")
+              dpkg_path.write_text("".join(lines))
+              print("Integrated dpkg sync_file_range Android compatibility hook.")
+          else:
+              print("dpkg sync_file_range compatibility hook already present.")
+
+          # procps already links libandroid-support for older Android APIs,
+          # which supplies mblen; API 24 Bionic's headers omit its prototype.
+          procps_path = Path("packages/procps/build.sh")
+          procps_content = procps_path.read_text()
+          mblen_link = '\t# older than Android 8 don\'t have mblen normally\n\tLDFLAGS+=" -landroid-support"'
+          procps_call = '\tpython3 "$TERMUX_SCRIPTDIR/scripts/ci/patch-termux-compat.py" procps "$TERMUX_PKG_SRCDIR"'
+          if procps_call not in procps_content:
+              if procps_content.count(mblen_link) != 1:
+                  raise SystemExit("Expected procps Android mblen support block not found exactly once; refusing to patch.")
+              procps_path.write_text(procps_content.replace(mblen_link, mblen_link + "\n" + procps_call, 1))
+              print("Integrated procps Android mblen declaration patch.")
+          else:
+              print("procps mblen compatibility hook already present.")
+
+          # Bash group-name completion uses unavailable Bionic group enumeration.
+          # Keep the rest of Bash completion and use libandroid-support's mblen.
+          bash_path = Path("packages/bash/build.sh")
+          bash_content = bash_path.read_text()
+          bash_marker = '\texport CC_FOR_BUILD="clang-${TERMUX_HOST_LLVM_MAJOR_VERSION}"'
+          bash_call = '\tpython3 "$TERMUX_SCRIPTDIR/scripts/ci/patch-termux-compat.py" bash "$TERMUX_PKG_SRCDIR"'
+          if bash_call not in bash_content:
+              if bash_content.count(bash_marker) != 1:
+                  raise SystemExit("Expected Bash pre-configure compiler setup not found exactly once; refusing to patch.")
+              bash_path.write_text(bash_content.replace(bash_marker, bash_marker + "\n" + bash_call, 1))
+              print("Integrated Bash Android Bionic compatibility hook.")
+          else:
+              print("Bash Android compatibility hook already present.")
+
+          # libtirpc _getgroups() uses group-enumeration APIs unavailable
+          # at Android API 24. Keep upstream behavior on other platforms.
+          libtirpc_path = Path("packages/libtirpc/build.sh")
+          libtirpc_content = libtirpc_path.read_text()
+          libtirpc_call = '\tpython3 "$TERMUX_SCRIPTDIR/scripts/ci/patch-libtirpc.py" "$TERMUX_PKG_SRCDIR"'
+          autoreconf_marker = "\tautoreconf -fiv"
+          if libtirpc_content.count(autoreconf_marker) != 1:
+              raise SystemExit("Expected one libtirpc autoreconf pre-configure line; refusing to patch.")
+          if libtirpc_call not in libtirpc_content:
+              libtirpc_content = libtirpc_content.replace(
+                  autoreconf_marker, libtirpc_call + "\n" + autoreconf_marker, 1
+              )
+              libtirpc_path.write_text(libtirpc_content)
+          if libtirpc_content.count(libtirpc_call) != 1:
+              raise SystemExit("libtirpc Android compatibility hook is not unique.")
+          print("Integrated libtirpc Android API 24 compatibility hook.")
+          # lsof 4.99.7 calls mblen() in misc.c. API 24 omits its prototype;
+          # libandroid-support supplies the implementation and must be linked.
+          lsof_path = Path("packages/lsof/build.sh")
+          lsof_content = lsof_path.read_text()
+          lsof_old = "termux_step_pre_configure() {\n\tautoreconf -fiv\n}"
+          lsof_new = "\n".join([
+              "termux_step_pre_configure() {",
+              "\t# Android API 24 omits mblen's prototype; use libandroid-support.",
+              '\tLDFLAGS+=" -landroid-support"',
+              '\tpython3 "$TERMUX_SCRIPTDIR/scripts/ci/patch-termux-compat.py" lsof "$TERMUX_PKG_SRCDIR"',
+              "\tautoreconf -fiv",
+              "}",
+          ])
+          lsof_call = 'python3 "$TERMUX_SCRIPTDIR/scripts/ci/patch-termux-compat.py" lsof "$TERMUX_PKG_SRCDIR"'
+          if lsof_call not in lsof_content:
+              if lsof_content.count(lsof_old) != 1:
+                  raise SystemExit("Expected exact upstream lsof pre-configure hook; refusing to patch.")
+              lsof_content = lsof_content.replace(lsof_old, lsof_new, 1)
+              lsof_path.write_text(lsof_content)
+          if lsof_content.count(lsof_call) != 1 or lsof_content.count('LDFLAGS+=" -landroid-support"') != 1:
+              raise SystemExit("lsof Android mblen hook or linker flag is not unique.")
+          print("Integrated lsof Android mblen compatibility and libandroid-support link hook.")
           PY
+
+          grep -n -A4 'termux_step_pre_configure()' packages/perl/build.sh
+          bash -n packages/libtirpc/build.sh
+          grep -Fq 'patch-libtirpc.py' packages/libtirpc/build.sh
+          # command-not-found consumes this macro as a C++ string literal.
+          # Derive it from the active Termux prefix; never hard-code the path.
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("packages/command-not-found/build.sh")
+          content = path.read_text()
+          marker = "\ttermux_setup_nodejs"
+          setting = "\texport CXXFLAGS=\"${CXXFLAGS:-} -D__TERMUX_PREFIX__=\\\\\\\"${TERMUX_PREFIX}\\\\\\\"\""
+          if content.count(marker) != 1:
+              raise SystemExit("Expected one command-not-found nodejs setup hook; refusing to patch.")
+          if setting not in content:
+              content = content.replace(marker, marker + "\n" + setting, 1)
+              path.write_text(content)
+          if content.count(setting) != 1:
+              raise SystemExit("command-not-found prefix definition is not unique.")
+          print("command-not-found prefix macro hook verified.")
+          PY
+
+          # Validate modified shell hooks before starting the package build.
+          bash -n packages/bash/build.sh
+          bash -n packages/command-not-found/build.sh
+          grep -Fq '__TERMUX_PREFIX__' packages/command-not-found/build.sh
+          bash -n packages/lsof/build.sh
+          grep -Fq 'patch-termux-compat.py" lsof ' packages/lsof/build.sh
+          grep -Fq -- '-landroid-support' packages/lsof/build.sh
+
+          echo "Android Bionic compatibility helper installed and wired."
 
       - name: Build ARM64 bootstrap
         working-directory: termux-packages
