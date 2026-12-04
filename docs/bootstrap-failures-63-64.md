@@ -223,3 +223,71 @@ Commit `547ca4b583174f9ecd989e6b0ff3ec8e254e709c` updates the regression test to
 3. A successful fixture test is not equivalent to validating the exact pinned upstream source.
 4. Never interpret a preparation-stage regression-test failure as a compiler or package failure.
 5. Do not modify unrelated compatibility hooks while fixing this libtirpc-only issue.
+
+
+---
+
+# Bootstrap workflow failures #70–#71
+
+- Recorded: 2026-12-04
+- Branch: `fix/bootstrap-ci-hardening`
+- Workflow: `.github/workflows/build-termux-bootstrap.yml`
+
+## Confirmed run results
+
+| Run | Commit | Job ID | Result | Run URL |
+|---|---|---|---|---|
+| #70 | `6af4982625dc34c4fa441eb6c06abf46318d0e56` | `145033295309` | `failure` | https://github.com/RyouRey/ShellGPT/actions/runs/47330703874 |
+| #71 | `547ca4b583174f9ecd989e6b0ff3ec8e254e709c` | `145033345578` | `failure` | https://github.com/RyouRey/ShellGPT/actions/runs/47330718470 |
+
+Both runs passed the setup and compatibility-hook preparation before failing in `Prepare Android Bionic compatibility patches`. The ARM64 bootstrap build, artifact collection, and upload were skipped. These runs do not establish a libtirpc compiler or linker failure.
+
+## Exact failure
+
+Both runs fail in:
+
+`test_modern_definition_and_idempotence`
+
+Assertion:
+
+```text
+self.assertIn("return (0);", android)
+AssertionError: 'return (0);' not found in ''
+```
+
+The patch helper itself reports that it applied the fallback, and the second invocation reports that it is already applied. The failure is in the test's slicing logic.
+
+## Root cause
+
+The test calculated:
+
+```python
+begin = patched_twice.index(PATCHER.ANDROID_BEGIN) + len(PATCHER.ANDROID_BEGIN)
+android = patched_twice[begin:else_at]
+```
+
+But `ANDROID_BEGIN` is not just a boundary token. It contains the complete `#ifdef __ANDROID__` directive and fallback body, including `return (0);`. Adding its length advances the slice to the end of the fallback. Since `#else` follows immediately, the resulting Android slice is empty.
+
+The helper's own validator uses the same conceptual distinction differently: it checks the region after the begin marker for unsupported group calls. That check is valid for its narrow purpose, but the test also needs to assert the fallback contained inside the marker constant.
+
+## Corrective change
+
+Commit `7434744bf657a81fb1f0f9df1ed5809387f93f8b` changes the test to:
+
+- Set `begin` to the start index of `ANDROID_BEGIN`, without adding its length.
+- Slice the Android branch from the beginning of the marker through `ANDROID_ELSE`.
+- Keep the upstream slice after `ANDROID_ELSE` and before `ANDROID_END`.
+- Add an explanatory comment so a future change does not repeat this boundary mistake.
+
+This correction is deliberately limited to the regression test. It does not change the source patch, upstream non-Android implementation, or unrelated compatibility hooks.
+
+## Verification still required
+
+- [ ] Confirm the next workflow passes the libtirpc regression test.
+- [ ] Apply the helper to the exact pinned libtirpc 1.3.8 source.
+- [ ] Build libtirpc alone for aarch64 / Android API 24.
+- [ ] Build lsof after libtirpc succeeds.
+- [ ] Run the full ARM64 bootstrap.
+- [ ] Verify ZIP and SHA256 artifact upload.
+
+Do not mark libtirpc or the bootstrap as fixed based solely on this test correction. #70 and #71 never reached compilation.
