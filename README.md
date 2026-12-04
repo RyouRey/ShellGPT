@@ -50,7 +50,7 @@ The Termux terminal modules are local Gradle projects; the terminal implementati
 
 Android sandbox and SELinux restrictions still apply. Root access is not implied; any `su` operation is separate and must be explicitly requested.
 
-The bootstrap migration provides a ShellGPT CPU wake-lock service and URL-only `termux-open` support. Termux shared-storage setup, local-file sharing, theme reload broadcasts, and `termux-reset` are not implemented; unsupported commands fail explicitly rather than calling missing Termux app components.
+The bootstrap migration provides a ShellGPT CPU wake-lock service and URL-only `termux-open` support. Termux shared-storage setup, local-file sharing, interactive repository selection, theme reload broadcasts, and `termux-reset` are not implemented; unsupported commands fail explicitly rather than calling missing Termux app components.
 
 ## Documentation
 
