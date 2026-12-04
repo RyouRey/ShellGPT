@@ -117,8 +117,11 @@ def patch_libtirpc(source_dir: Path) -> None:
     # Verify branch placement, uniqueness, and preservation of upstream code.
     begin = patched.index(ANDROID_BEGIN)
     end = patched.index(ANDROID_END, begin)
-    android_region = patched[begin:end]
-    upstream_region = patched[end + len(ANDROID_END):]
+    branch = patched[begin:end]
+    else_marker = "#else /* !__ANDROID__ */"
+    if branch.count(else_marker) != 1:
+        raise SystemExit("Android/non-Android branch boundary is missing or duplicated.")
+    android_region, upstream_region = branch.split(else_marker, 1)
     if any(symbol in android_region for symbol in ("setgrent", "getgrent", "endgrent")):
         raise SystemExit("Unsupported group-enumeration call leaked into Android branch.")
     if any(symbol not in upstream_region for symbol in ("setgrent", "getgrent", "endgrent")):
