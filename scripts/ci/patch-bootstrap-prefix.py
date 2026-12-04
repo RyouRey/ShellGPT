@@ -124,9 +124,9 @@ am start --user "$TERMUX__USER_ID" \\
         }
     elif member_name == "bin/termux-setup-storage":
         data = (
-            b"#!/data/data/com.suirei.shellgpt/files/usr/bin/bash\\n"
-            b'echo "ShellGPT storage setup is not implemented yet. Android shared-storage access requires an app-mediated Storage Access Framework permission flow." >&2\\n'
-            b"exit 1\\n"
+            b"#!/data/data/com.suirei.shellgpt/files/usr/bin/bash\n"
+            b'echo "ShellGPT storage setup is not implemented yet. Android shared-storage access requires an app-mediated Storage Access Framework permission flow." >&2\n'
+            b"exit 1\n"
         )
         total += 1
         return data, total
@@ -138,9 +138,9 @@ exit 1'''
         }
     elif member_name == "bin/termux-change-repo":
         data = (
-            b"#!/data/data/com.suirei.shellgpt/files/usr/bin/bash\\n"
-            b'echo "termux-change-repo is interactive and not supported in ShellGPT. Edit $PREFIX/etc/apt/sources.list with a non-interactive command instead." >&2\\n'
-            b"exit 1\\n"
+            b"#!/data/data/com.suirei.shellgpt/files/usr/bin/bash\n"
+            b'echo "termux-change-repo is interactive and not supported in ShellGPT. Edit $PREFIX/etc/apt/sources.list with a non-interactive command instead." >&2\n'
+            b"exit 1\n"
         )
         total += 1
         return data, total
