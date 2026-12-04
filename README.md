@@ -1,77 +1,209 @@
-# ShellGPT — Stage 3C: Vendored Termux Terminal Source
+::: {align="center"}
+# ShellGPT
 
-Application ID: `com.suirei.shellgpt` · minSdk 26 · Kotlin + Jetpack Compose.
+### Your AI. Your Device. Your Local Compute.
 
-## Requested language split
+**A chat-first AI assistant designed to execute real computing tasks
+locally on Android through an internal Termux environment.**
 
-- Kotlin: ShellGPT UI, Jetpack Compose, ChatGPT/SIWC, ViewModel and app flow.
-- Java: vendored Termux `terminal-emulator` and `terminal-view` source, plus the ShellGPT host adapter.
-- C/JNI: Termux PTY implementation compiled locally as `libtermux.so`.
+![Platform](https://img.shields.io/badge/platform-Android-3DDC84?style=for-the-badge&logo=android&logoColor=white)
+![Execution](https://img.shields.io/badge/execution-local-2563EB?style=for-the-badge)
+![Interface](https://img.shields.io/badge/interface-chat--first-8B5CF6?style=for-the-badge)
+:::
 
-## Terminal behavior
+------------------------------------------------------------------------
 
-ShellGPT owns exactly one persistent `TerminalSession` / PTY. It starts Android's interactive `/system/bin/sh`. Typing `su` requests root inside that same PTY (subject to KernelSU policy); `exit` returns to the original shell. Chat and Terminal are separate views, but switching tabs does not create a second session.
+## The vision
 
-## Termux source integration
+ShellGPT brings the idea of AI-assisted code execution onto the user's
+own Android device.
 
-The `termux/terminal-emulator` and `termux/terminal-view` modules contain source copied from the user-supplied `termux-app-0.118.3.zip` archive (upstream tag `v0.118.3`).
+The concept is similar to ChatGPT executing Python in a server-side
+computing environment. The key difference is **where the work happens**:
 
-- Java sources are retained under their upstream packages: `com.termux.terminal` and `com.termux.view`.
-- `terminal-emulator/src/main/jni/termux.c` is retained as the PTY implementation. Gradle builds it as `libtermux.so` through CMake, matching the CMake-based NDK project supplied for Code On The Go. `Android.mk` is retained as upstream/reference source but is not invoked by this build.
-- The modules are local Gradle projects. There is no JitPack dependency for Termux.
-- `app/.../TermuxTerminalController.java` is the ShellGPT-specific Java adapter.
-- Kotlin UI continues to host `com.termux.view.TerminalView` through `AndroidView`.
+  -----------------------------------------------------------------------
+  Server-based AI execution           ShellGPT
+  ----------------------------------- -----------------------------------
+  Code runs in a server environment   Commands and programs run locally
+                                      on Android
 
-The upstream source has been minimally adapted for current Android Gradle Plugin configuration: module Gradle scripts and library manifests are ShellGPT build wrappers; the Java terminal implementation and PTY JNI source remain in the upstream packages. See `docs/TERMUX-SOURCE-INTEGRATION.md`.
+  AI controls a remote execution      AI controls the device's internal
+  environment                         Termux runtime
 
-## Scope: terminal engine vs full Termux
+  Results return from the server      Results return from the user's
+                                      device
+  -----------------------------------------------------------------------
 
-This stage vendors the Termux terminal UI/emulator and PTY engine, not the entire Termux Android application. It does not yet include Termux's `termux-shared` app services, bootstrap archives, `$PREFIX`, `apt`, `pkg`, or the Termux package repository. The initial shell remains Android `/system/bin/sh`.
+> **ShellGPT is not simply a terminal with an AI assistant. It is an AI
+> assistant with a local computing environment.**
 
-## Build in Code On The Go
+The user communicates through chat. The AI handles the technical work.
 
-1. Extract this ZIP.
-2. Open the `ShellGPT-Stage3-TermuxBridge` project root.
-3. Sync Gradle.
-4. Ensure the Code On The Go NDK `29.0.14206865` and CMake are installed (the same NDK version used by the supplied working sample project).
-5. Run `:app:assembleDebug`.
+## How it works
 
-The terminal-emulator module compiles `libtermux.so` from `src/main/jni/termux.c` using CMake for `arm64-v8a`. This avoids invoking the NDK `ndk-build` shell wrapper, which rejected the Android ARM64 host architecture (`aarch64`) in the earlier build log. It does not remove or replace the PTY JNI implementation.
+``` mermaid
+flowchart TD
+    U([User]) -->|Natural-language request| AI[ChatGPT / AI Controller]
+    AI -->|Tool calls and execution plan| EC[ShellGPT Execution Controller]
+    EC -->|Local operations| T[Internal Termux Runtime]
+    T -->|stdout · stderr · exit status · output| EC
+    EC -->|Execution results| AI
+    AI -->|Analyze, decide, continue| AI
+    AI -->|Final response| U
+```
 
-## Verification
+### The execution cycle
 
-- In Terminal, run `id`; it should show the app's ordinary UID.
-- Type `su`, approve the KernelSU prompt, then run `id`; if policy permits, it should show `uid=0(root)`.
-- Type `exit`; the original shell should resume.
-- Switch to Chat and back to Terminal; the same session should remain alive.
+1.  **Understand** --- ChatGPT interprets the user's request and
+    determines the desired outcome.
+2.  **Plan** --- the AI selects the tools and steps needed to complete
+    the task.
+3.  **Execute** --- the Execution Controller translates AI tool calls
+    into local operations.
+4.  **Observe** --- Termux runs the commands and returns actual
+    execution results.
+5.  **Evaluate** --- the AI analyzes the output, checks whether the task
+    succeeded, and determines what to do next.
+6.  **Continue** --- the AI can repeat the cycle until the task is
+    complete or a real limitation must be reported.
 
-## Licensing and provenance
+The terminal is an execution layer behind the chat interface---not the
+primary interface the user is expected to operate.
 
-See `docs/LICENSING.md`, `licenses/TERMUX-LICENSE.md`, and `licenses/Apache-2.0.txt`. Upstream notices are retained. Do not remove attribution or license files when redistributing.
-<<<<<<< HEAD
-\nSee `docs/CODE-ON-THE-GO-NDK-FIX.md` for the NDK build migration details.\n
-## AI-controlled terminal
+## Core architecture
 
-The terminal is display-only; ChatGPT issues shell commands through the persistent PTY and receives command output. See `docs/AI-CONTROLLED-TERMINAL.md`.\n
+  -----------------------------------------------------------------------
+  Component                           Responsibility
+  ----------------------------------- -----------------------------------
+  **ChatGPT / AI Controller**         Understands requests, plans work,
+                                      chooses tools, evaluates results,
+                                      and decides next steps
 
-The AI-controlled terminal uses a real Responses API function tool (`run_shell`), not text-tag parsing. See `docs/AI-CONTROLLED-TERMINAL.md`.\n
-=======
+  **ShellGPT Execution Controller**   Converts AI tool calls into
+                                      operations that the local runtime
+                                      can execute
 
-See `docs/CODE-ON-THE-GO-NDK-FIX.md` for the NDK build migration details.
+  **Internal Termux Runtime**         Executes shell commands, scripts,
+                                      programs, and local computing tasks
 
-## AI-controlled terminal
+  **Result Feedback**                 Returns process output and status
+                                      to the AI for analysis and
+                                      follow-up
+  -----------------------------------------------------------------------
 
-The terminal is display-only; ChatGPT issues shell commands through the persistent PTY and receives command output. See `docs/AI-CONTROLLED-TERMINAL.md`.
+## Local computing capabilities
 
-The AI-controlled terminal uses a real Responses API function tool (`run_shell`), not text-tag parsing. See `docs/AI-CONTROLLED-TERMINAL.md`.
+The intended environment is designed to support local computing
+capabilities available through Termux, subject to device architecture,
+installed packages, Android permissions, and runtime configuration.
 
->>>>>>> 783499f4db975b2f73bb2b897d2410d27ec79920
-## Termux environment (Stage 5)
+  -----------------------------------------------------------------------
+  Area                                Intended capabilities
+  ----------------------------------- -----------------------------------
+  Shell                               Bash and compatible command-line
+                                      tools
 
-ShellGPT now includes a private-prefix Termux bootstrap installer and starts its single PTY with Termux Bash after bootstrap installation. The bootstrap archive itself must be generated for the ShellGPT package ID; do not use the stock `com.termux` archive.
+  Python                              Python runtime and package
+                                      ecosystem through `pip`
 
-Run `.github/workflows/build-termux-bootstrap.yml` in GitHub Actions, download the `shellgpt-termux-bootstrap-aarch64` artifact, and place `bootstrap-aarch64.zip` in `app/src/main/assets/` before building the APK. See `docs/TERMUX-BOOTSTRAP-INTEGRATION.md`.
+  Package management                  `pkg`, `apt`, and `dpkg`
 
-### Required one-time bootstrap preparation
+  Development                         Git, compilers, and available
+                                      toolchains
 
-The source ZIP does not contain a prebuilt ARM64 bootstrap because it must be compiled for ShellGPT's own package prefix. Run the included GitHub Actions workflow and add its `bootstrap-aarch64.zip` artifact to `app/src/main/assets/` before building the APK. Without that asset, chat still works, but Termux package installation and terminal startup remain unavailable.
+  Linux utilities                     Compatible command-line utilities
+                                      and programs
+
+  Local files                         File and directory operations
+                                      within available access
+
+  Automation                          Multi-step tasks that can be
+                                      performed in the local environment
+  -----------------------------------------------------------------------
+
+**Capability status matters:** a binary being present in a bootstrap
+does not prove that every function is installed, executable, or
+validated on a physical device. Availability, installation, execution,
+and device-level validation are distinct states.
+
+## AI authority and user intent
+
+ShellGPT's intended direction is to let the AI perform real actions on
+the local device---not merely explain how the user could perform them
+manually.
+
+The user's explicitly stated design intent is:
+
+-   Sensitive actions explicitly requested by the user are intended to
+    be carried out.
+-   Risky actions explicitly requested by the user are intended to be
+    carried out.
+-   The AI is intended to have direct, automatic access to the device
+    through ShellGPT's local execution capabilities.
+-   The user's instructions are intended to be acted upon, rather than
+    being reduced to suggestions or terminal commands for the user to
+    type.
+-   The user has stated that this intent is conscious and that they
+    understand the possible consequences.
+
+This is a core product-intent statement: ShellGPT is not meant to reject
+a requested task solely because it is categorized as sensitive or risky.
+
+### Intent, capability, and actual execution
+
+The implementation must distinguish three things:
+
+  -----------------------------------------------------------------------
+  Dimension                           Meaning
+  ----------------------------------- -----------------------------------
+  **User authorization and intent**   What the user has consciously
+                                      requested and authorized
+
+  **Technical capability**            What the application and runtime
+                                      can actually perform on the device
+
+  **External constraints**            Android permissions, application
+                                      sandbox, file access, root status,
+                                      package availability, and
+                                      applicable safety or legal
+                                      requirements
+  -----------------------------------------------------------------------
+
+A user's stated intent does not automatically grant Android root
+privileges, bypass the application sandbox, or remove operating-system
+restrictions. The AI must report actual outcomes truthfully: it must not
+claim that an action succeeded if it failed or could not be performed
+with the available access.
+
+## Design principles
+
+-   **Chat-first experience:** the user communicates with the AI; the
+    terminal is not the main user interface.
+-   **Local execution:** commands and programs run on the Android
+    device, not in the AI server environment.
+-   **AI-directed workflow:** the AI plans, executes, inspects results,
+    corrects errors, and continues.
+-   **Real feedback loop:** actual output and process status return to
+    the AI and inform its next action.
+-   **Practical local computing:** the runtime aims to expose the
+    computing capabilities supported by the device and installed
+    environment.
+-   **Honest execution reporting:** feature presence must not be
+    confused with successful testing; limitations and failures must be
+    reported accurately.
+
+## The end goal
+
+ShellGPT aims to make local computing feel like working with an AI
+assistant:
+
+You describe what needs to be done. The AI determines how to do it,
+operates the local computing environment, inspects the results, and
+continues working toward the requested outcome.
+
+::: {align="center"}
+### The user talks to the AI. The AI works on the device.
+
+**Not a terminal that happens to have AI.\
+An AI that can use a local computing environment.**
+:::
