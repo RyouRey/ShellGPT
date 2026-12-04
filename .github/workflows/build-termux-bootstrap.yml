@@ -26,7 +26,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: termux/termux-packages
-          # Pin to the exact upstream revision used by Build #47 for reproducibility.
+          # Pin to the tested upstream revision for reproducible ARM64 bootstrap builds.
           ref: 463d49939b992e4ea5acd12e636c4053fb8b3377
           path: termux-packages
 
